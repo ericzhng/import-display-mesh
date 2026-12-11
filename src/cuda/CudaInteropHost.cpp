@@ -8,6 +8,7 @@
 #include "Model.h"
 
 #include <cuda_gl_interop.h>
+#include <cuda_runtime.h> // Typed cudaMalloc overload and make_float3
 
 #include "imgui.h"
 

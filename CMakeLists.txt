@@ -8,6 +8,19 @@ if(APPLE)
     message(FATAL_ERROR "MeshViewer supports Windows and Linux only (OpenGL 4.6 is not available on macOS).")
 endif()
 
+# --- Optional CUDA language setup ---
+# Must run before any target is created: targets copy CMAKE_CUDA_ARCHITECTURES
+# into their CUDA_ARCHITECTURES property when they are created.
+if(MESHVIEWER_ENABLE_CUDA)
+    # "native" = the GPUs in this machine. NOT (rather than NOT DEFINED) also
+    # replaces an empty value cached by an earlier configure.
+    if(NOT CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA architectures to compile for" FORCE)
+    endif()
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -54,7 +67,8 @@ target_link_libraries(MeshViewer PRIVATE
 target_compile_definitions(MeshViewer PRIVATE GLFW_INCLUDE_NONE)
 
 if(WIN32)
-    target_compile_definitions(MeshViewer PRIVATE NOMINMAX UNICODE _UNICODE)
+    # _CRT_SECURE_NO_WARNINGS: std::getenv is used read-only and is portable.
+    target_compile_definitions(MeshViewer PRIVATE NOMINMAX UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
 endif()
 
 if(MSVC)
@@ -71,19 +85,16 @@ else()
     target_compile_options(MeshViewer PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra>")
 endif()
 
-# --- Optional CUDA-OpenGL interop layer ---
+# --- Optional CUDA-OpenGL interop layer (target part) ---
 if(MESHVIEWER_ENABLE_CUDA)
-    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-        set(CMAKE_CUDA_ARCHITECTURES native)
-    endif()
-    enable_language(CUDA)
-    find_package(CUDAToolkit REQUIRED)
-
     file(GLOB MESHVIEWER_CUDA_SOURCES CONFIGURE_DEPENDS src/cuda/*.cpp src/cuda/*.cu src/cuda/*.h)
     target_sources(MeshViewer PRIVATE ${MESHVIEWER_CUDA_SOURCES})
     target_link_libraries(MeshViewer PRIVATE CUDA::cudart)
     target_compile_definitions(MeshViewer PRIVATE MESHVIEWER_WITH_CUDA=1)
-    set_target_properties(MeshViewer PROPERTIES CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED ON)
+    set_target_properties(MeshViewer PROPERTIES
+        CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}"
+        CUDA_STANDARD 20
+        CUDA_STANDARD_REQUIRED ON)
     if(MSVC)
         # Forward the host-compiler flags that nvcc does not understand directly.
         target_compile_options(MeshViewer PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>)
