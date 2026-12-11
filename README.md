@@ -98,7 +98,7 @@ build\windows-msvc\Debug\MeshViewer.exe "D:\models\part.stl"
 ./build/linux-gcc/Debug/MeshViewer examples/teapot.obj
 ```
 
-In VS Code, the **Launch MeshViewer** configuration in [.vscode/launch.json](.vscode/launch.json) runs the `windows-msvc-cuda` Debug build.
+In VS Code, [.vscode/launch.json](.vscode/launch.json) has two configurations: **Launch MeshViewer (CUDA Debug)** and **Launch MeshViewer (CUDA Release)**. They run the `windows-msvc-cuda` Debug and Release builds; build the matching preset (`windows-cuda-debug` or `windows-cuda-release`) first.
 
 ## 4. Loading models
 

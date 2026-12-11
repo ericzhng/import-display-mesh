@@ -2,10 +2,24 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Launch MeshViewer",
+            "name": "Launch MeshViewer (CUDA Debug)",
             "type": "cppvsdbg",
             "request": "launch",
             "program": "${workspaceFolder}/build/windows-msvc-cuda/Debug/MeshViewer.exe",
+            "args": [
+                "${workspaceFolder}/examples/cube.obj"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "console": "integratedTerminal",
+            "externalConsole": false
+        },
+        {
+            "name": "Launch MeshViewer (CUDA Release)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/windows-msvc-cuda/Release/MeshViewer.exe",
             "args": [
                 "${workspaceFolder}/examples/cube.obj"
             ],
