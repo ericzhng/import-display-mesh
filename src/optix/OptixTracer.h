@@ -50,6 +50,22 @@ namespace meshviewer::optix
         // Traces width x height samples. Fills params.traversable.
         void launch(LaunchParams &params, cudaStream_t stream);
 
+        // --- OptiX AI denoiser ---
+
+        // Creates the denoiser on first use and sizes it for width x height.
+        void prepareDenoiser(uint32_t width, uint32_t height, cudaStream_t stream);
+
+        // All images are float4[width * height] in device memory, with the
+        // size given to prepareDenoiser(). Alpha is copied from noisy to output.
+        struct DenoiseImages
+        {
+            const float4 *noisy;
+            const float4 *albedo;
+            const float4 *normal; // View space
+            float4 *output;
+        };
+        void denoise(const DenoiseImages &images, cudaStream_t stream);
+
     private:
         void createContext();
         void createPipeline(const std::filesystem::path &ptxFile);
@@ -84,5 +100,15 @@ namespace meshviewer::optix
         std::vector<CUdeviceptr> m_vertexBufferPointers; // One per build input; OptiX reads them by address
 
         CUdeviceptr m_launchParams = 0;
+
+        // Denoiser
+        OptixDenoiser m_denoiser = nullptr;
+        CUdeviceptr m_denoiserState = 0;
+        size_t m_denoiserStateSize = 0;
+        CUdeviceptr m_denoiserScratch = 0;
+        size_t m_denoiserScratchSize = 0;
+        CUdeviceptr m_denoiserIntensity = 0; // float: average log intensity of the input
+        uint32_t m_denoiserWidth = 0;
+        uint32_t m_denoiserHeight = 0;
     };
 } // namespace meshviewer::optix

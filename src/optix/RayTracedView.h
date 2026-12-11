@@ -71,6 +71,16 @@ namespace meshviewer::optix
 
         void resetAccumulation() { m_frameIndex = 0; }
 
+        // What is shown while the camera, settings or geometry change.
+        enum class MotionMode : int
+        {
+            Rasterize = 0, // Rasterize; ray trace once still and show after m_revealSamples
+            Denoise = 1,   // Ray trace every frame and run the OptiX AI denoiser
+            Raw = 2,       // Ray trace every frame without denoising (noisy at 1 sample)
+        };
+        void setMotionMode(MotionMode mode) { m_motionMode = mode; }
+        MotionMode motionMode() const { return m_motionMode; }
+
         // ImGui window with status and settings.
         void drawUi(bool *open);
 
@@ -88,6 +98,7 @@ namespace meshviewer::optix
             bool shadows = false;
             bool ambientOcclusion = false;
             float ambientOcclusionRadius = 0.0f;
+            MotionMode motionMode = MotionMode::Rasterize;
 
             bool operator==(const Signature &) const = default;
         };
@@ -95,7 +106,7 @@ namespace meshviewer::optix
         bool ensureInitialized();
         void resizeTargets(int width, int height);
         void releaseTargets();
-        void trace(const Frame &frame, int geometryUpdate);
+        void trace(const Frame &frame, int geometryUpdate, bool denoise);
         void composite();
 
         CudaInteropHost &m_cuda;
@@ -111,12 +122,15 @@ namespace meshviewer::optix
         float m_ambientOcclusionRadius = 0.15f; // Fraction of the model's bounding-box diagonal
         int m_maxSamples = 256;
         bool m_rebuildEveryFrame = false; // Rebuild instead of refit when the geometry moves
+        MotionMode m_motionMode = MotionMode::Rasterize;
+        int m_revealSamples = 16; // Rasterize mode: samples to accumulate before showing the traced image
 
         // Progressive accumulation state
         uint32_t m_frameIndex = 0;
         Signature m_lastSignature{};
         uint64_t m_seenTopologyVersion = ~0ull;
         uint64_t m_seenGeometryVersion = ~0ull;
+        int m_pendingGeometryUpdate = 0; // OptixTracer::GeometryUpdate not yet applied
 
         // Render targets: CUDA writes the pixel buffers, OpenGL copies them
         // into the textures that the composite pass samples.
@@ -130,6 +144,8 @@ namespace meshviewer::optix
         cudaGraphicsResource *m_depthResource = nullptr;
         void *m_accumulation = nullptr;  // float4[width * height]
         void *m_firstHitDepth = nullptr; // float[width * height]
+        void *m_albedo = nullptr;        // float4[width * height], denoiser guide
+        void *m_normal = nullptr;        // float4[width * height], denoiser guide
 
         std::unique_ptr<Shader> m_compositeShader;
         GLuint m_emptyVao = 0;

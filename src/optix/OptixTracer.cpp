@@ -139,6 +139,13 @@ namespace meshviewer::optix
         freeDevice(m_hitRecords);
         freeDevice(m_gasBuffer);
         freeDevice(m_tempBuffer);
+        freeDevice(m_denoiserState);
+        freeDevice(m_denoiserScratch);
+        freeDevice(m_denoiserIntensity);
+
+        if (m_denoiser)
+            optixDenoiserDestroy(m_denoiser);
+        m_denoiser = nullptr;
 
         if (m_pipeline)
             optixPipelineDestroy(m_pipeline);
@@ -393,5 +400,76 @@ namespace meshviewer::optix
                                    cudaMemcpyHostToDevice, stream));
         OPTIX_CHECK(optixLaunch(m_pipeline, stream, m_launchParams, sizeof(LaunchParams), &m_sbt, params.width,
                                 params.height, 1));
+    }
+
+    void OptixTracer::prepareDenoiser(uint32_t width, uint32_t height, cudaStream_t stream)
+    {
+        if (!m_denoiser)
+        {
+            // The HDR model also handles our tone-mapped [0, 1] input; albedo
+            // and normal guides preserve edges and flat shading.
+            OptixDenoiserOptions options{};
+            options.guideAlbedo = 1;
+            options.guideNormal = 1;
+            OPTIX_CHECK(optixDenoiserCreate(m_context, OPTIX_DENOISER_MODEL_KIND_HDR, &options, &m_denoiser));
+            CUDA_CHECK(cudaMalloc(reinterpret_cast<void **>(&m_denoiserIntensity), sizeof(float)));
+        }
+        if (width == m_denoiserWidth && height == m_denoiserHeight)
+        {
+            return;
+        }
+
+        OptixDenoiserSizes sizes{};
+        OPTIX_CHECK(optixDenoiserComputeMemoryResources(m_denoiser, width, height, &sizes));
+
+        CUDA_CHECK(cudaStreamSynchronize(stream)); // The old buffers may still be in use
+        freeDevice(m_denoiserState);
+        freeDevice(m_denoiserScratch);
+        m_denoiserStateSize = sizes.stateSizeInBytes;
+        m_denoiserScratchSize = std::max(sizes.withoutOverlapScratchSizeInBytes, sizes.computeIntensitySizeInBytes);
+        CUDA_CHECK(cudaMalloc(reinterpret_cast<void **>(&m_denoiserState), m_denoiserStateSize));
+        CUDA_CHECK(cudaMalloc(reinterpret_cast<void **>(&m_denoiserScratch), m_denoiserScratchSize));
+
+        OPTIX_CHECK(optixDenoiserSetup(m_denoiser, stream, width, height, m_denoiserState, m_denoiserStateSize,
+                                       m_denoiserScratch, m_denoiserScratchSize));
+        m_denoiserWidth = width;
+        m_denoiserHeight = height;
+    }
+
+    void OptixTracer::denoise(const DenoiseImages &images, cudaStream_t stream)
+    {
+        if (!m_denoiser || m_denoiserWidth == 0 || m_denoiserHeight == 0)
+        {
+            throw std::runtime_error("denoise() called before prepareDenoiser()");
+        }
+
+        auto image = [this](const float4 *data)
+        {
+            OptixImage2D img{};
+            img.data = toDevicePtr(data);
+            img.width = m_denoiserWidth;
+            img.height = m_denoiserHeight;
+            img.rowStrideInBytes = m_denoiserWidth * static_cast<unsigned int>(sizeof(float4));
+            img.pixelStrideInBytes = static_cast<unsigned int>(sizeof(float4));
+            img.format = OPTIX_PIXEL_FORMAT_FLOAT4;
+            return img;
+        };
+
+        OptixDenoiserLayer layer{};
+        layer.input = image(images.noisy);
+        layer.output = image(images.output);
+
+        OptixDenoiserGuideLayer guide{};
+        guide.albedo = image(images.albedo);
+        guide.normal = image(images.normal);
+
+        OPTIX_CHECK(optixDenoiserComputeIntensity(m_denoiser, stream, &layer.input, m_denoiserIntensity,
+                                                  m_denoiserScratch, m_denoiserScratchSize));
+
+        OptixDenoiserParams params{};
+        params.hdrIntensity = m_denoiserIntensity;
+        params.blendFactor = 0.0f; // Fully denoised
+        OPTIX_CHECK(optixDenoiserInvoke(m_denoiser, stream, &params, m_denoiserState, m_denoiserStateSize, &guide,
+                                        &layer, 1, 0, 0, m_denoiserScratch, m_denoiserScratchSize));
     }
 } // namespace meshviewer::optix

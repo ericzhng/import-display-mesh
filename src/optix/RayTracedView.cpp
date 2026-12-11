@@ -154,8 +154,14 @@ namespace meshviewer::optix
             cudaFree(m_accumulation);
         if (m_firstHitDepth)
             cudaFree(m_firstHitDepth);
+        if (m_albedo)
+            cudaFree(m_albedo);
+        if (m_normal)
+            cudaFree(m_normal);
         m_accumulation = nullptr;
         m_firstHitDepth = nullptr;
+        m_albedo = nullptr;
+        m_normal = nullptr;
 
         const GLuint buffers[] = {m_colorPbo, m_depthPbo};
         const GLuint textures[] = {m_colorTexture, m_depthTexture};
@@ -200,6 +206,8 @@ namespace meshviewer::optix
         CUDA_CHECK(cudaGraphicsGLRegisterBuffer(&m_depthResource, m_depthPbo, cudaGraphicsRegisterFlagsWriteDiscard));
         CUDA_CHECK(cudaMalloc(&m_accumulation, pixels * sizeof(float4)));
         CUDA_CHECK(cudaMalloc(&m_firstHitDepth, pixels * sizeof(float)));
+        CUDA_CHECK(cudaMalloc(&m_albedo, pixels * sizeof(float4)));
+        CUDA_CHECK(cudaMalloc(&m_normal, pixels * sizeof(float4)));
 
         m_width = width;
         m_height = height;
@@ -237,38 +245,72 @@ namespace meshviewer::optix
             signature.shadows = m_shadows;
             signature.ambientOcclusion = m_ambientOcclusion;
             signature.ambientOcclusionRadius = m_ambientOcclusionRadius * diagonal;
+            signature.motionMode = m_motionMode;
+
+            // Did anything change since the last frame?
+            bool changed = false;
             if (!(signature == m_lastSignature))
             {
                 m_lastSignature = signature;
-                resetAccumulation();
+                changed = true;
             }
-
-            auto update = OptixTracer::GeometryUpdate::None;
+            using Update = OptixTracer::GeometryUpdate;
             if (m_cuda.topologyVersion() != m_seenTopologyVersion)
             {
-                update = OptixTracer::GeometryUpdate::Rebuild;
+                m_pendingGeometryUpdate = static_cast<int>(Update::Rebuild);
+                changed = true;
             }
             else if (m_cuda.geometryVersion() != m_seenGeometryVersion)
             {
-                update = m_rebuildEveryFrame ? OptixTracer::GeometryUpdate::Rebuild
-                                             : OptixTracer::GeometryUpdate::Refit;
+                const Update update = m_rebuildEveryFrame ? Update::Rebuild : Update::Refit;
+                m_pendingGeometryUpdate = std::max(m_pendingGeometryUpdate, static_cast<int>(update));
+                changed = true;
             }
-            if (update != OptixTracer::GeometryUpdate::None)
+            m_seenTopologyVersion = m_cuda.topologyVersion();
+            m_seenGeometryVersion = m_cuda.geometryVersion();
+            if (changed)
             {
                 resetAccumulation();
+            }
+
+            const bool rasterizeWhileMoving = m_motionMode == MotionMode::Rasterize;
+            if (rasterizeWhileMoving && changed)
+            {
+                return false; // Still moving: rasterize and spend no time tracing
+            }
+
+            bool denoise = m_motionMode == MotionMode::Denoise;
+            if (denoise)
+            {
+                try
+                {
+                    m_tracer->prepareDenoiser(static_cast<uint32_t>(m_width), static_cast<uint32_t>(m_height),
+                                              m_cuda.stream());
+                }
+                catch (const std::exception &e)
+                {
+                    m_lastError = std::string("Denoiser unavailable, rasterizing while moving instead: ") + e.what();
+                    std::cerr << m_lastError << std::endl;
+                    m_motionMode = MotionMode::Rasterize;
+                    return false;
+                }
             }
 
             if (m_frameIndex < static_cast<uint32_t>(m_maxSamples))
             {
-                trace(frame, static_cast<int>(update));
-                m_seenTopologyVersion = m_cuda.topologyVersion();
-                m_seenGeometryVersion = m_cuda.geometryVersion();
+                trace(frame, m_pendingGeometryUpdate, denoise);
+                m_pendingGeometryUpdate = static_cast<int>(Update::None);
                 ++m_frameIndex;
             }
 
             if (!m_tracer->hasGeometry())
             {
                 return false;
+            }
+            if (rasterizeWhileMoving &&
+                m_frameIndex < static_cast<uint32_t>(std::min(m_revealSamples, m_maxSamples)))
+            {
+                return false; // Keep showing the raster image until the trace has converged a bit
             }
             composite();
             return true;
@@ -282,13 +324,15 @@ namespace meshviewer::optix
         }
     }
 
-    void RayTracedView::trace(const Frame &frame, int geometryUpdate)
+    void RayTracedView::trace(const Frame &frame, int geometryUpdate, bool denoise)
     {
         const cudaStream_t stream = m_cuda.stream();
 
         LaunchParams params{};
         params.accumulation = static_cast<float4 *>(m_accumulation);
         params.firstHitDepth = static_cast<float *>(m_firstHitDepth);
+        params.albedo = static_cast<float4 *>(m_albedo);
+        params.normal = static_cast<float4 *>(m_normal);
         params.width = static_cast<uint32_t>(m_width);
         params.height = static_cast<uint32_t>(m_height);
         params.frameIndex = m_frameIndex;
@@ -299,6 +343,10 @@ namespace meshviewer::optix
         {
             params.viewProjection[r] = row(viewProjection, r);
             params.inverseViewProjection[r] = row(inverseViewProjection, r);
+        }
+        for (int r = 0; r < 3; ++r)
+        {
+            params.worldToViewRotation[r] = make_float4(frame.view[0][r], frame.view[1][r], frame.view[2][r], 0.0f);
         }
 
         // The studio lights of shaders/shader.fs are fixed to the camera:
@@ -351,6 +399,16 @@ namespace meshviewer::optix
             m_tracer->updateGeometry(meshes, update, stream);
             CUDA_CHECK(cudaEventRecord(m_traceStart, stream));
             m_tracer->launch(params, stream);
+            if (denoise)
+            {
+                // Denoise the running average straight into the OpenGL pixel buffer.
+                OptixTracer::DenoiseImages images{};
+                images.noisy = params.accumulation;
+                images.albedo = params.albedo;
+                images.normal = params.normal;
+                images.output = params.colorOut;
+                m_tracer->denoise(images, stream);
+            }
             CUDA_CHECK(cudaEventRecord(m_traceStop, stream)); });
         m_timingPending = true;
     }
@@ -414,7 +472,27 @@ namespace meshviewer::optix
             ImGui::Separator();
             ImGui::Text("Samples: %u / %d", std::min<uint32_t>(m_frameIndex, static_cast<uint32_t>(m_maxSamples)),
                         m_maxSamples);
-            ImGui::Text("GPU trace: %.3f ms", m_lastTraceMs);
+            ImGui::Text(m_motionMode == MotionMode::Denoise ? "GPU trace + denoise: %.3f ms" : "GPU trace: %.3f ms",
+                        m_lastTraceMs);
+
+            ImGui::SeparatorText("While the camera or model moves");
+            int mode = static_cast<int>(m_motionMode);
+            ImGui::RadioButton("Rasterize, ray trace when still", &mode, static_cast<int>(MotionMode::Rasterize));
+            ImGui::RadioButton("Ray trace + AI denoiser", &mode, static_cast<int>(MotionMode::Denoise));
+            ImGui::RadioButton("Ray trace, raw samples", &mode, static_cast<int>(MotionMode::Raw));
+            if (mode != static_cast<int>(m_motionMode))
+            {
+                m_motionMode = static_cast<MotionMode>(mode);
+                m_lastError.clear();
+            }
+            if (m_motionMode == MotionMode::Rasterize)
+            {
+                ImGui::SliderInt("Show after samples", &m_revealSamples, 1, 64);
+                ImGui::SetItemTooltip("Once still, keep rasterizing until this many samples\n"
+                                      "have accumulated, so the switch shows a clean image.");
+            }
+
+            ImGui::SeparatorText("Quality");
 
             ImGui::Checkbox("Key-light shadows", &m_shadows);
             ImGui::Checkbox("Ambient occlusion", &m_ambientOcclusion);

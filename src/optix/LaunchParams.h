@@ -38,6 +38,9 @@ namespace meshviewer::optix
         float *firstHitDepth; // Window-space depth of the unjittered first sample
         float4 *colorOut;     // Mapped OpenGL pixel buffer, premultiplied RGBA (linear)
         float *depthOut;      // Mapped OpenGL pixel buffer, window-space depth in [0, 1]
+        // Denoiser guide layers, written with the first (unjittered) sample.
+        float4 *albedo; // Surface base color; 0 where the ray missed
+        float4 *normal; // View-space shading normal (x right, y up, z towards the camera)
         uint32_t width;
         uint32_t height;
         uint32_t frameIndex; // 0 restarts accumulation
@@ -48,6 +51,7 @@ namespace meshviewer::optix
         // rays, and rows of (projection * view) to compute OpenGL depth.
         float4 inverseViewProjection[4];
         float4 viewProjection[4];
+        float4 worldToViewRotation[3]; // Rows of the view matrix rotation (w = 0)
 
         DirectionalLight lights[kLightCount];
         float3 baseColor; // Linear RGB

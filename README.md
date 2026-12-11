@@ -188,10 +188,13 @@ Each frame it does the following:
 
 Samples accumulate while nothing changes. Moving the camera, changing a setting, or a simulation step restarts the accumulation. Tracing stops at the sample limit, after which the converged image costs nothing per frame.
 
+A single sample per pixel is noisy, because each pixel's one ambient-occlusion ray is either blocked or not. The window therefore lets you choose what to show while things move: the raster view, a denoised ray-traced image, or the raw samples.
+
 The **Ray Tracing (OptiX)** window has these settings (right-click → **Toggle Ray Tracing Window**):
 
 | Setting | Effect |
 |---------|--------|
+| While the camera or model moves | **Rasterize, ray trace when still** (default): moving frames are rasterized. Once still, the ray-traced image appears after *Show after samples* samples. **Ray trace + AI denoiser**: every frame is ray traced and cleaned by the OptiX denoiser, using albedo and normal guide images. **Ray trace, raw samples**: no denoising, so moving frames show ambient-occlusion speckle. |
 | Key-light shadows | Hard shadow from the main light |
 | Ambient occlusion / AO radius | Darkens creases and contact areas. The radius is a fraction of the model's bounding-box size. |
 | Max samples | Number of samples per pixel to accumulate (anti-aliasing and AO noise) |

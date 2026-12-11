@@ -29,6 +29,7 @@ MV_DEVICE float length(float3 a) { return sqrtf(dot(a, a)); }
 MV_DEVICE float3 normalize(float3 a) { return a * rsqrtf(fmaxf(dot(a, a), 1e-30f)); }
 
 MV_DEVICE float dot4(float4 row, float3 p) { return row.x * p.x + row.y * p.y + row.z * p.z + row.w; }
+MV_DEVICE float dot3(float4 row, float3 v) { return row.x * v.x + row.y * v.y + row.z * v.z; }
 
 MV_DEVICE float4 lerp(float4 a, float4 b, float t)
 {

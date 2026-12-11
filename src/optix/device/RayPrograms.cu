@@ -196,6 +196,8 @@ extern "C" __global__ void __raygen__render()
 
     float4 sample = make_float4(0.0f, 0.0f, 0.0f, 0.0f); // Premultiplied: misses are transparent
     float depth = 1.0f;
+    float4 albedo = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float4 viewNormal = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
 
     const Hit hit = traceRadiance(nearPoint, direction, 0.0f, segmentLength);
     if (hit.t >= 0.0f)
@@ -220,6 +222,10 @@ extern "C" __global__ void __raygen__render()
         float w;
         const float3 clip = transformPoint(params.viewProjection, position, w);
         depth = __saturatef(0.5f * (clip.z / w) + 0.5f);
+
+        albedo = make_float4(params.baseColor.x, params.baseColor.y, params.baseColor.z, 1.0f);
+        viewNormal = make_float4(dot3(params.worldToViewRotation[0], ns), dot3(params.worldToViewRotation[1], ns),
+                                 dot3(params.worldToViewRotation[2], ns), 0.0f);
     }
 
     float4 accumulated = sample;
@@ -230,6 +236,8 @@ extern "C" __global__ void __raygen__render()
     else
     {
         params.firstHitDepth[pixel] = depth;
+        params.albedo[pixel] = albedo;
+        params.normal[pixel] = viewNormal;
     }
     params.accumulation[pixel] = accumulated;
     params.colorOut[pixel] = accumulated;
