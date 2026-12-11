@@ -194,7 +194,7 @@ The **Ray Tracing (OptiX)** window has these settings (right-click → **Toggle 
 
 | Setting | Effect |
 |---------|--------|
-| While the camera or model moves | **Rasterize, ray trace when still** (default): moving frames are rasterized. Once still, the ray-traced image appears after *Show after samples* samples. **Ray trace + AI denoiser**: every frame is ray traced and cleaned by the OptiX denoiser, using albedo and normal guide images. **Ray trace, raw samples**: no denoising, so moving frames show ambient-occlusion speckle. |
+| While the camera or model moves | **Ray trace + AI denoiser** (default): every frame is ray traced and cleaned by the OptiX denoiser, using albedo and normal guide images. **Rasterize, ray trace when still**: moving frames are rasterized. Once still, the denoised ray-traced image appears after *Show after samples* samples (4 by default). **Ray trace, raw samples**: no denoising, so moving frames show ambient-occlusion speckle. |
 | Key-light shadows | Hard shadow from the main light |
 | Ambient occlusion / AO radius | Darkens creases and contact areas. The radius is a fraction of the model's bounding-box size. |
 | Max samples | Number of samples per pixel to accumulate (anti-aliasing and AO noise) |

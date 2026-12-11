@@ -74,9 +74,9 @@ namespace meshviewer::optix
         // What is shown while the camera, settings or geometry change.
         enum class MotionMode : int
         {
-            Rasterize = 0, // Rasterize; ray trace once still and show after m_revealSamples
+            Rasterize = 0, // Rasterize; once still, ray trace + denoise and show after m_revealSamples
             Denoise = 1,   // Ray trace every frame and run the OptiX AI denoiser
-            Raw = 2,       // Ray trace every frame without denoising (noisy at 1 sample)
+            Raw = 2,       // Ray trace every frame, never denoise (noisy at 1 sample)
         };
         void setMotionMode(MotionMode mode) { m_motionMode = mode; }
         MotionMode motionMode() const { return m_motionMode; }
@@ -122,8 +122,9 @@ namespace meshviewer::optix
         float m_ambientOcclusionRadius = 0.15f; // Fraction of the model's bounding-box diagonal
         int m_maxSamples = 256;
         bool m_rebuildEveryFrame = false; // Rebuild instead of refit when the geometry moves
-        MotionMode m_motionMode = MotionMode::Rasterize;
-        int m_revealSamples = 16; // Rasterize mode: samples to accumulate before showing the traced image
+        MotionMode m_motionMode = MotionMode::Denoise;
+        int m_revealSamples = 4;       // Rasterize mode: samples to accumulate before showing the traced image
+        bool m_denoiserFailed = false; // Set if the denoiser cannot be created; tracing continues without it
 
         // Progressive accumulation state
         uint32_t m_frameIndex = 0;

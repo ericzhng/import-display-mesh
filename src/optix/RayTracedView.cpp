@@ -279,7 +279,9 @@ namespace meshviewer::optix
                 return false; // Still moving: rasterize and spend no time tracing
             }
 
-            bool denoise = m_motionMode == MotionMode::Denoise;
+            // Denoise in every mode except Raw: in Rasterize mode this makes the
+            // image clean as soon as it replaces the raster view.
+            bool denoise = m_motionMode != MotionMode::Raw && !m_denoiserFailed;
             if (denoise)
             {
                 try
@@ -289,10 +291,15 @@ namespace meshviewer::optix
                 }
                 catch (const std::exception &e)
                 {
-                    m_lastError = std::string("Denoiser unavailable, rasterizing while moving instead: ") + e.what();
+                    m_denoiserFailed = true;
+                    denoise = false;
+                    m_lastError = std::string("Denoiser unavailable: ") + e.what();
                     std::cerr << m_lastError << std::endl;
-                    m_motionMode = MotionMode::Rasterize;
-                    return false;
+                    if (m_motionMode == MotionMode::Denoise)
+                    {
+                        m_motionMode = MotionMode::Rasterize;
+                        m_lastSignature.motionMode = m_motionMode; // Not a change worth a raster frame
+                    }
                 }
             }
 
@@ -472,13 +479,15 @@ namespace meshviewer::optix
             ImGui::Separator();
             ImGui::Text("Samples: %u / %d", std::min<uint32_t>(m_frameIndex, static_cast<uint32_t>(m_maxSamples)),
                         m_maxSamples);
-            ImGui::Text(m_motionMode == MotionMode::Denoise ? "GPU trace + denoise: %.3f ms" : "GPU trace: %.3f ms",
-                        m_lastTraceMs);
+            const bool denoising = m_motionMode != MotionMode::Raw && !m_denoiserFailed;
+            ImGui::Text(denoising ? "GPU trace + denoise: %.3f ms" : "GPU trace: %.3f ms", m_lastTraceMs);
 
             ImGui::SeparatorText("While the camera or model moves");
             int mode = static_cast<int>(m_motionMode);
             ImGui::RadioButton("Rasterize, ray trace when still", &mode, static_cast<int>(MotionMode::Rasterize));
+            ImGui::BeginDisabled(m_denoiserFailed);
             ImGui::RadioButton("Ray trace + AI denoiser", &mode, static_cast<int>(MotionMode::Denoise));
+            ImGui::EndDisabled();
             ImGui::RadioButton("Ray trace, raw samples", &mode, static_cast<int>(MotionMode::Raw));
             if (mode != static_cast<int>(m_motionMode))
             {
@@ -489,7 +498,7 @@ namespace meshviewer::optix
             {
                 ImGui::SliderInt("Show after samples", &m_revealSamples, 1, 64);
                 ImGui::SetItemTooltip("Once still, keep rasterizing until this many samples\n"
-                                      "have accumulated, so the switch shows a clean image.");
+                                      "have accumulated. The image is denoised, so a few suffice.");
             }
 
             ImGui::SeparatorText("Quality");
