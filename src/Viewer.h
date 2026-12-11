@@ -15,6 +15,14 @@
 #include "UiRenderer.h"
 #include "CameraAnimator.h"
 
+#ifdef MESHVIEWER_WITH_CUDA
+namespace meshviewer
+{
+    class CudaInteropHost;
+    class ISimulation;
+}
+#endif
+
 class Viewer : public IEventHandler, public IAxesWidgetListener
 {
 public:
@@ -37,6 +45,12 @@ public:
 
     // IAxesWidgetListener implementation
     void OnAxesWidgetClick(Axis axis) override;
+
+#ifdef MESHVIEWER_WITH_CUDA
+    // Installs the CUDA simulation that drives the model's vertex buffers
+    // through CUDA-OpenGL interop. Call after init().
+    void setSimulation(std::unique_ptr<meshviewer::ISimulation> simulation);
+#endif
 
 private:
     int width, height;
@@ -107,6 +121,13 @@ private:
     void drawGrid(int viewportWidth, int viewportHeight);
     void setupGrid();
     Axis m_lastAlignedAxis; // New: Stores the last intended aligned axis
+    bool m_showSimulationWindow = false;
+
+#ifdef MESHVIEWER_WITH_CUDA
+    // Declared last so it is destroyed first: it must unregister the model's
+    // GL buffers from CUDA before the model deletes them.
+    std::unique_ptr<meshviewer::CudaInteropHost> m_cuda;
+#endif
     // ... existing members ...
     float getUiScale() const;
 };

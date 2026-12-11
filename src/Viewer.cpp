@@ -10,6 +10,10 @@
 #include <tinyfiledialogs.h>
 #include "imgui.h"
 
+#ifdef MESHVIEWER_WITH_CUDA
+#include "cuda/CudaInteropHost.h"
+#endif
+
 const float CAMERA_ANIMATION_DURATION = 0.5f; // Duration for camera animations
 
 // Anonymous namespace for helper functions local to this translation unit
@@ -54,6 +58,9 @@ Viewer::Viewer(int width, int height)
 
 Viewer::~Viewer()
 {
+#ifdef MESHVIEWER_WITH_CUDA
+    m_cuda.reset(); // Unregister GL buffers from CUDA before they are deleted
+#endif
     const GLuint vaos[] = {m_xAxisVAO, m_yAxisVAO, m_majorGridVAO};
     const GLuint vbos[] = {m_xAxisVBO, m_yAxisVBO, m_majorGridVBO};
     glDeleteVertexArrays(3, vaos);
@@ -82,7 +89,22 @@ void Viewer::init()
         "shaders/grid.fs"
     );
     setupGrid(); // Initial setup of the grid
+
+#ifdef MESHVIEWER_WITH_CUDA
+    m_cuda = std::make_unique<meshviewer::CudaInteropHost>();
+#endif
 }
+
+#ifdef MESHVIEWER_WITH_CUDA
+void Viewer::setSimulation(std::unique_ptr<meshviewer::ISimulation> simulation)
+{
+    if (m_cuda)
+    {
+        m_cuda->setSimulation(std::move(simulation));
+        m_showSimulationWindow = true;
+    }
+}
+#endif
 
 void Viewer::setBackgroundTheme(bool isDarkTheme)
 {
@@ -101,7 +123,19 @@ bool Viewer::loadModel(const std::string &path)
         platform::showErrorMessage("MeshViewer", "Could not load a triangle mesh from:\n" + path);
         return false;
     }
+#ifdef MESHVIEWER_WITH_CUDA
+    if (m_cuda)
+    {
+        m_cuda->detachModel(); // Before the old model's GL buffers are deleted
+    }
+#endif
     model = std::move(loaded);
+#ifdef MESHVIEWER_WITH_CUDA
+    if (m_cuda)
+    {
+        m_cuda->attachModel(*model);
+    }
+#endif
 
     // Setup model drop animation
     glm::vec3 modelCenter = model->GetCenter();
@@ -185,6 +219,15 @@ void Viewer::render()
     {
         m_cameraAnimator->updateAnimation(m_deltaTime, camera);
     }
+
+#ifdef MESHVIEWER_WITH_CUDA
+    // Let the CUDA simulation write this frame's geometry into the GL buffers.
+    // Unmapping inside update() orders that work before the draws below.
+    if (m_cuda)
+    {
+        m_cuda->update(m_deltaTime);
+    }
+#endif
 
     // Determine the main rendering area
     int mainRenderWidth = width;
@@ -457,6 +500,12 @@ void Viewer::render()
             {
                 m_showSummaryWindow = !m_showSummaryWindow;
             }
+#ifdef MESHVIEWER_WITH_CUDA
+            if (ImGui::MenuItem("Toggle Simulation Window (S)", nullptr, m_showSimulationWindow))
+            {
+                m_showSimulationWindow = !m_showSimulationWindow;
+            }
+#endif
             ImGui::EndPopup();
         }
 
@@ -592,6 +641,14 @@ void Viewer::render()
 
             ImGui::End();
         }
+
+#ifdef MESHVIEWER_WITH_CUDA
+        // ImGui: Simulation Window
+        if (m_cuda && m_showSimulationWindow)
+        {
+            m_cuda->drawUi(&m_showSimulationWindow);
+        }
+#endif
 
         // 7. ImGui: Grid Control Window
         if (m_showGridControlWindow)
@@ -806,6 +863,23 @@ void Viewer::onKey(int key, int action)
     {
         m_showCameraWindow = !m_showCameraWindow;
     }
+
+#ifdef MESHVIEWER_WITH_CUDA
+    if (key == GLFW_KEY_S && action == GLFW_PRESS)
+    {
+        m_showSimulationWindow = !m_showSimulationWindow;
+    }
+
+    if (key == GLFW_KEY_SPACE && action == GLFW_PRESS && m_cuda)
+    {
+        m_cuda->setRunning(!m_cuda->isRunning());
+    }
+
+    if (key == GLFW_KEY_R && action == GLFW_PRESS && m_cuda)
+    {
+        m_cuda->reset();
+    }
+#endif
 }
 
 void Viewer::onMouseMove(float xpos, float ypos, bool leftButton, bool middleButton)

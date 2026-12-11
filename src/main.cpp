@@ -13,6 +13,20 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
+#ifdef MESHVIEWER_WITH_CUDA
+#include "cuda/WaveSimulation.h"
+#endif
+
+#ifdef _WIN32
+// Ask hybrid-GPU laptops to run this program on the discrete GPU. CUDA-OpenGL
+// interop needs OpenGL to run on the NVIDIA GPU.
+extern "C"
+{
+    __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 namespace
 {
     int runViewer(int argc, char *argv[])
@@ -36,6 +50,12 @@ namespace
         Viewer viewer(fbWidth, fbHeight);
         window.setEventHandler(&viewer);
         viewer.init();
+
+#ifdef MESHVIEWER_WITH_CUDA
+        // Install the CUDA simulation that drives the model. Replace
+        // WaveSimulation with your own meshviewer::ISimulation implementation.
+        viewer.setSimulation(std::make_unique<meshviewer::WaveSimulation>());
+#endif
 
         // Relative paths on the command line are resolved against the current
         // directory; the default sample is found next to the executable.
