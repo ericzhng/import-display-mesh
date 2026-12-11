@@ -2,6 +2,7 @@
 #include "Style.h"
 
 #include <iostream>
+#include <iterator>
 
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
@@ -113,6 +114,13 @@ void Window::enableDebugOutput()
     glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS); // Report errors on the call that caused them
     glDebugMessageCallback(glDebugCallback, nullptr);
     glDebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DONT_CARE, 0, nullptr, GL_TRUE);
+
+    // Mute known-harmless driver messages.
+    // 131139 (NVIDIA): "A non-fullscreen clear caused a fallback from CSAA to
+    // MSAA", triggered by the axes widget clearing depth in its small viewport.
+    const GLuint mutedIds[] = {131139};
+    glDebugMessageControl(GL_DEBUG_SOURCE_API, GL_DEBUG_TYPE_PERFORMANCE, GL_DONT_CARE,
+                          static_cast<GLsizei>(std::size(mutedIds)), mutedIds, GL_FALSE);
 }
 
 void Window::initImGui()
