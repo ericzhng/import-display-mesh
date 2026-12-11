@@ -4,6 +4,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp> // For glm::value_ptr
 #include <algorithm>            // Required for std::sort
+#include <iostream>
+#include <string>
+#include <vector>
 
 AxesWidget::AxesWidget(int screenWidth, int screenHeight, UiRenderer *uiRenderer, IAxesWidgetListener *listener)
     : axesVAO(0), axesVBO(0), uiRenderer(uiRenderer), m_listener(listener)
@@ -27,14 +30,14 @@ void AxesWidget::init()
         0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.7f  // Z-axis (blue)
     };
 
-    glGenVertexArrays(1, &axesVAO);
-    glGenBuffers(1, &axesVBO);
-    glBindVertexArray(axesVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, axesVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(axesVertices), &axesVertices, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void *)0);
-    glBindVertexArray(0);
+    glCreateBuffers(1, &axesVBO);
+    glNamedBufferStorage(axesVBO, sizeof(axesVertices), axesVertices, 0);
+
+    glCreateVertexArrays(1, &axesVAO);
+    glVertexArrayVertexBuffer(axesVAO, 0, axesVBO, 0, 3 * sizeof(float));
+    glEnableVertexArrayAttrib(axesVAO, 0);
+    glVertexArrayAttribFormat(axesVAO, 0, 3, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(axesVAO, 0, 0);
 }
 
 void AxesWidget::Draw(const glm::mat4 &view, const glm::mat4 & /*projection*/, Shader &shader, int viewportX, int viewportY, int viewportWidth, int viewportHeight)

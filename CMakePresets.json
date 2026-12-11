@@ -1,14 +1,66 @@
 {
-    "version": 3,
+    "version": 6,
+    "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
     "configurePresets": [
         {
-            "name": "vcpkg",
-            "displayName": "Windows x64 CMake Settings",
-            "generator": "Visual Studio 17 2022",
-            "binaryDir": "${sourceDir}/build",
+            "name": "base",
+            "hidden": true,
+            "binaryDir": "${sourceDir}/build/${presetName}",
             "cacheVariables": {
                 "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
             }
+        },
+        {
+            "name": "windows-msvc",
+            "displayName": "Windows x64 (MSVC, Visual Studio 2026)",
+            "inherits": "base",
+            "generator": "Visual Studio 18 2026",
+            "architecture": { "value": "x64", "strategy": "set" },
+            "cacheVariables": { "VCPKG_TARGET_TRIPLET": "x64-windows" },
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+        },
+        {
+            "name": "windows-msvc-cuda",
+            "displayName": "Windows x64 (MSVC) + CUDA interop",
+            "inherits": "windows-msvc",
+            "cacheVariables": { "MESHVIEWER_ENABLE_CUDA": "ON" }
+        },
+        {
+            "name": "linux-gcc",
+            "displayName": "Linux x64 (GCC, Ninja Multi-Config)",
+            "inherits": "base",
+            "generator": "Ninja Multi-Config",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            },
+            "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+        },
+        {
+            "name": "linux-clang",
+            "displayName": "Linux x64 (Clang, Ninja Multi-Config)",
+            "inherits": "linux-gcc",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++"
+            }
+        },
+        {
+            "name": "linux-gcc-cuda",
+            "displayName": "Linux x64 (GCC) + CUDA interop",
+            "inherits": "linux-gcc",
+            "cacheVariables": { "MESHVIEWER_ENABLE_CUDA": "ON" }
         }
+    ],
+    "buildPresets": [
+        { "name": "windows-debug",        "configurePreset": "windows-msvc",      "configuration": "Debug" },
+        { "name": "windows-release",      "configurePreset": "windows-msvc",      "configuration": "Release" },
+        { "name": "windows-cuda-debug",   "configurePreset": "windows-msvc-cuda", "configuration": "Debug" },
+        { "name": "windows-cuda-release", "configurePreset": "windows-msvc-cuda", "configuration": "Release" },
+        { "name": "linux-debug",          "configurePreset": "linux-gcc",         "configuration": "Debug" },
+        { "name": "linux-release",        "configurePreset": "linux-gcc",         "configuration": "Release" },
+        { "name": "linux-clang-debug",    "configurePreset": "linux-clang",       "configuration": "Debug" },
+        { "name": "linux-cuda-debug",     "configurePreset": "linux-gcc-cuda",    "configuration": "Debug" },
+        { "name": "linux-cuda-release",   "configurePreset": "linux-gcc-cuda",    "configuration": "Release" }
     ]
 }

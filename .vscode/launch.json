@@ -5,7 +5,7 @@
             "name": "Launch MeshViewer",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Debug/MeshViewer.exe",
+            "program": "${workspaceFolder}/build/windows-msvc/Debug/MeshViewer.exe",
             "args": [
                 "${workspaceFolder}/examples/cube.obj"
             ],

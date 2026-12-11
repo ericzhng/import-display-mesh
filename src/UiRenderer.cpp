@@ -29,14 +29,14 @@ void UiRenderer::setupQuad()
         1.0f, 1.0f
     };
 
-    glGenVertexArrays(1, &quadVAO);
-    glGenBuffers(1, &quadVBO);
-    glBindVertexArray(quadVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), &quadVertices, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
-    glBindVertexArray(0);
+    glCreateBuffers(1, &quadVBO);
+    glNamedBufferStorage(quadVBO, sizeof(quadVertices), quadVertices, 0);
+
+    glCreateVertexArrays(1, &quadVAO);
+    glVertexArrayVertexBuffer(quadVAO, 0, quadVBO, 0, 2 * sizeof(float));
+    glEnableVertexArrayAttrib(quadVAO, 0);
+    glVertexArrayAttribFormat(quadVAO, 0, 2, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(quadVAO, 0, 0);
 }
 
 void UiRenderer::drawQuad(float x, float y, float width, float height, const glm::vec4& color, const glm::mat4& projection)

@@ -1,4 +1,4 @@
-#version 330 core
+#version 460 core
 layout (location = 0) in vec2 aPos;
 out vec2 vs_quad_pos; // Pass local quad position to fragment shader
 

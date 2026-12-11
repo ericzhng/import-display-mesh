@@ -1,12 +1,9 @@
 #pragma once
 
 #include "imgui.h"
-#include <iostream>
+#include "Platform.h"
 
-#ifdef _WIN32
-#define NOMINMAX
-#include <windows.h>
-#endif
+#include <chrono>
 
 enum class ThemeOption
 {
@@ -15,8 +12,9 @@ enum class ThemeOption
     Dark
 };
 
-static ThemeOption g_currentThemeOption = ThemeOption::Default;
-static bool g_isDarkMode = false; // The resolved theme
+// One shared instance across all translation units (C++17 inline variables).
+inline ThemeOption g_currentThemeOption = ThemeOption::Default;
+inline bool g_isDarkMode = false; // The resolved theme
 
 inline void setBlenderDarkStyle()
 {
@@ -58,9 +56,9 @@ inline void setBlenderDarkStyle()
     colors[ImGuiCol_ResizeGripActive] = ImVec4(0.26f, 0.59f, 0.98f, 0.95f);
     colors[ImGuiCol_Tab] = ImVec4(0.18f, 0.35f, 0.58f, 0.86f);
     colors[ImGuiCol_TabHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
-    colors[ImGuiCol_TabActive] = ImVec4(0.20f, 0.41f, 0.68f, 1.00f);
-    colors[ImGuiCol_TabUnfocused] = ImVec4(0.07f, 0.10f, 0.15f, 0.97f);
-    colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.14f, 0.26f, 0.42f, 1.00f);
+    colors[ImGuiCol_TabSelected] = ImVec4(0.20f, 0.41f, 0.68f, 1.00f);
+    colors[ImGuiCol_TabDimmed] = ImVec4(0.07f, 0.10f, 0.15f, 0.97f);
+    colors[ImGuiCol_TabDimmedSelected] = ImVec4(0.14f, 0.26f, 0.42f, 1.00f);
     colors[ImGuiCol_DockingPreview] = ImVec4(0.26f, 0.59f, 0.98f, 0.70f);
     colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
     colors[ImGuiCol_PlotLines] = ImVec4(0.61f, 0.61f, 0.61f, 1.00f);
@@ -69,7 +67,7 @@ inline void setBlenderDarkStyle()
     colors[ImGuiCol_PlotHistogramHovered] = ImVec4(1.00f, 0.60f, 0.00f, 1.00f);
     colors[ImGuiCol_TextSelectedBg] = ImVec4(0.26f, 0.59f, 0.98f, 0.35f);
     colors[ImGuiCol_DragDropTarget] = ImVec4(1.00f, 1.00f, 0.00f, 0.90f);
-    colors[ImGuiCol_NavHighlight] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
+    colors[ImGuiCol_NavCursor] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
     colors[ImGuiCol_NavWindowingHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 0.70f);
     colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.80f, 0.80f, 0.80f, 0.20f);
     colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.80f, 0.80f, 0.80f, 0.35f);
@@ -115,9 +113,9 @@ inline void setBlenderLightStyle()
     colors[ImGuiCol_ResizeGripActive] = ImVec4(0.26f, 0.59f, 0.98f, 0.95f);
     colors[ImGuiCol_Tab] = ImVec4(0.76f, 0.80f, 0.84f, 0.93f);
     colors[ImGuiCol_TabHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
-    colors[ImGuiCol_TabActive] = ImVec4(0.60f, 0.73f, 0.88f, 1.00f);
-    colors[ImGuiCol_TabUnfocused] = ImVec4(0.92f, 0.93f, 0.94f, 0.99f);
-    colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.74f, 0.82f, 0.91f, 1.00f);
+    colors[ImGuiCol_TabSelected] = ImVec4(0.60f, 0.73f, 0.88f, 1.00f);
+    colors[ImGuiCol_TabDimmed] = ImVec4(0.92f, 0.93f, 0.94f, 0.99f);
+    colors[ImGuiCol_TabDimmedSelected] = ImVec4(0.74f, 0.82f, 0.91f, 1.00f);
     colors[ImGuiCol_DockingPreview] = ImVec4(0.26f, 0.59f, 0.98f, 0.70f);
     colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
     colors[ImGuiCol_PlotLines] = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
@@ -126,35 +124,18 @@ inline void setBlenderLightStyle()
     colors[ImGuiCol_PlotHistogramHovered] = ImVec4(1.00f, 0.60f, 0.00f, 1.00f);
     colors[ImGuiCol_TextSelectedBg] = ImVec4(0.26f, 0.59f, 0.98f, 0.35f);
     colors[ImGuiCol_DragDropTarget] = ImVec4(0.26f, 0.59f, 0.98f, 0.95f);
-    colors[ImGuiCol_NavHighlight] = colors[ImGuiCol_HeaderHovered];
+    colors[ImGuiCol_NavCursor] = colors[ImGuiCol_HeaderHovered];
     colors[ImGuiCol_NavWindowingHighlight] = ImVec4(0.70f, 0.70f, 0.70f, 0.70f);
     colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.20f, 0.20f, 0.20f, 0.20f);
     colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.20f, 0.20f, 0.20f, 0.35f);
 }
 
-#ifdef _WIN32
+// Resolves the OS theme. Linux desktops that do not report a preference
+// fall back to dark, which matches the viewer's previous behavior.
 inline bool isDarkMode()
 {
-    DWORD value = 0;
-    DWORD size = sizeof(value);
-    LSTATUS status = RegGetValueW(
-        HKEY_CURRENT_USER,
-        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-        L"AppsUseLightTheme",
-        RRF_RT_DWORD,
-        nullptr,
-        &value,
-        &size);
-
-    if (status != ERROR_SUCCESS)
-    {
-        // Handle error, e.g., default to light mode
-        return false;
-    }
-
-    return value == 0;
+    return platform::systemPrefersDarkTheme().value_or(true);
 }
-#endif
 
 inline void setOSFriendlyStyle()
 {
@@ -162,12 +143,7 @@ inline void setOSFriendlyStyle()
     switch (g_currentThemeOption)
     {
     case ThemeOption::Default:
-#ifdef _WIN32
         darkMode = isDarkMode();
-#else
-        // Default to dark for other OSes for now
-        darkMode = true;
-#endif
         break;
     case ThemeOption::Light:
         darkMode = false;
@@ -189,19 +165,29 @@ inline void setOSFriendlyStyle()
     }
 }
 
+// Called every frame; queries the OS at most once every two seconds because
+// on Linux the query starts a gsettings process.
 inline bool updateThemeIfChanged()
 {
-#ifdef _WIN32
-    if (g_currentThemeOption == ThemeOption::Default)
+    if (g_currentThemeOption != ThemeOption::Default)
     {
-        bool currentIsDarkMode = isDarkMode();
-        if (currentIsDarkMode != g_isDarkMode)
-        {
-            setOSFriendlyStyle();
-            return true;
-        }
+        return false;
     }
-#endif
+
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point lastCheck{};
+    const Clock::time_point now = Clock::now();
+    if (now - lastCheck < std::chrono::seconds(2))
+    {
+        return false;
+    }
+    lastCheck = now;
+
+    if (isDarkMode() != g_isDarkMode)
+    {
+        setOSFriendlyStyle();
+        return true;
+    }
     return false;
 }
 

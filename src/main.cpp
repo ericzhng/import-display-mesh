@@ -1,58 +1,67 @@
 #include "Window.h"
 #include "Viewer.h"
-#include <iostream>
-#include <filesystem>
-#include <stdexcept>
+#include "Platform.h"
 #include "Style.h"
+
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <string>
 
 // ImGui
 #include "imgui.h"
-#include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
 
-void pause_and_exit(int exit_code)
+namespace
 {
-    std::cout << "Press ENTER to exit..." << std::endl;
-    std::cin.get();
-    exit(exit_code);
-}
-
-int main(int argc, char *argv[])
-{
-    try
+    int runViewer(int argc, char *argv[])
     {
-        Window window(1000, 800, "3D Viewer");
+        Window window(1280, 800, "MeshViewer");
         if (!window.init())
         {
-            std::cerr << "FATAL: Window initialization failed." << std::endl;
-            pause_and_exit(-1);
+            platform::showErrorMessage("MeshViewer",
+                                       "Could not create an OpenGL 4.6 window. "
+                                       "Make sure the GPU driver is up to date.");
+            return -1;
         }
 
-        window.initImGui(); // Initialize ImGui
+        window.initImGui();
 
-        Viewer viewer(1000, 800);
+        // The OS may scale the window on high-DPI monitors, so take the real
+        // framebuffer size instead of the requested window size.
+        int fbWidth = 0, fbHeight = 0;
+        window.getFramebufferSize(fbWidth, fbHeight);
+
+        Viewer viewer(fbWidth, fbHeight);
         window.setEventHandler(&viewer);
         viewer.init();
 
-        std::string modelPath = "examples/skyscraper.obj";
-
-        if (argc > 1)
-        {
-            modelPath = argv[1];
-        }
+        // Relative paths on the command line are resolved against the current
+        // directory; the default sample is found next to the executable.
+        const std::string modelPath = argc > 1
+                                          ? std::string(argv[1])
+                                          : platform::resourcePath("examples/skyscraper.obj").string();
 
         if (!std::filesystem::exists(modelPath))
         {
-            std::cerr << "Warning: Could not find specified model path: " << std::filesystem::absolute(modelPath) << std::endl;
+            std::cerr << "Warning: Could not find model: " << std::filesystem::absolute(modelPath).string() << std::endl;
             std::cerr << "Usage: " << argv[0] << " <path_to_model>" << std::endl;
         }
+        else
+        {
+            viewer.loadModel(modelPath);
+        }
 
-        viewer.loadModel(modelPath);
-
-        // No more std::cout after this point for cleaner output
-        // std::cout << "Entering main loop..." << std::endl;
         while (!window.shouldClose())
         {
+            // Sleep while minimized instead of rendering into a 0x0 framebuffer.
+            if (window.isMinimized())
+            {
+                window.waitEvents();
+                continue;
+            }
+
             if (updateThemeIfChanged())
             {
                 viewer.setBackgroundTheme(g_isDarkMode);
@@ -64,9 +73,8 @@ int main(int argc, char *argv[])
             ImGui_ImplGlfw_NewFrame();
             ImGui::NewFrame();
 
-            viewer.render(); // Render scene and potentially ImGui elements
+            viewer.render(); // Render scene and ImGui windows
 
-            // ImGui rendering
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -83,20 +91,27 @@ int main(int argc, char *argv[])
             window.swapBuffers();
         }
 
-        window.shutdownImGui(); // Shutdown ImGui
+        // Viewer (and its GL objects) is destroyed before Window tears down the
+        // context, because it was declared after it.
+        window.shutdownImGui();
+        return 0;
+    }
+} // namespace
 
-        std::cout << "Exiting." << std::endl;
+int main(int argc, char *argv[])
+{
+    try
+    {
+        return runViewer(argc, argv);
     }
     catch (const std::exception &e)
     {
-        std::cerr << "FATAL: An unhandled exception occurred: " << e.what() << std::endl;
-        pause_and_exit(-2);
+        platform::showErrorMessage("MeshViewer - fatal error", e.what());
+        return -2;
     }
     catch (...)
     {
-        std::cerr << "FATAL: An unknown unhandled exception occurred." << std::endl;
-        pause_and_exit(-3);
+        platform::showErrorMessage("MeshViewer - fatal error", "An unknown exception occurred.");
+        return -3;
     }
-
-    return 0;
 }

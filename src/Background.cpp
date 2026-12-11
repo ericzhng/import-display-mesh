@@ -3,8 +3,7 @@
 
 Background::Background() : quadVAO(0), quadVBO(0)
 {
-    // Assume shaders are relative to CWD. This path is fragile.
-    // A resource manager would be a better solution.
+    // Resolved next to the executable by Shader (see platform::resourcePath).
     bgShader = std::make_unique<Shader>("shaders/background.vs", "shaders/background.fs");
     initBackground();
 }
@@ -24,6 +23,7 @@ void Background::Draw()
         bgShader->setBool("isDarkTheme", m_isDarkTheme); // Pass theme state to shader
         glBindVertexArray(quadVAO);
         glDrawArrays(GL_TRIANGLES, 0, 6);
+        glBindVertexArray(0);
         glEnable(GL_DEPTH_TEST);
     }
 }
@@ -44,12 +44,12 @@ void Background::initBackground()
         -1.0f, 1.0f,
         1.0f, -1.0f,
         1.0f, 1.0f};
-    glGenVertexArrays(1, &quadVAO);
-    glGenBuffers(1, &quadVBO);
-    glBindVertexArray(quadVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(quadVertices), &quadVertices, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
-    glBindVertexArray(0);
+    glCreateBuffers(1, &quadVBO);
+    glNamedBufferStorage(quadVBO, sizeof(quadVertices), quadVertices, 0);
+
+    glCreateVertexArrays(1, &quadVAO);
+    glVertexArrayVertexBuffer(quadVAO, 0, quadVBO, 0, 2 * sizeof(float));
+    glEnableVertexArrayAttrib(quadVAO, 0);
+    glVertexArrayAttribFormat(quadVAO, 0, 2, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(quadVAO, 0, 0);
 }

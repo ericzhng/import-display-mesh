@@ -3,13 +3,7 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <string>
-#include <iostream>
 #include "IEventHandler.h"
-
-// ImGui includes
-#include "imgui.h"
-#include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
 
 class Window
 {
@@ -17,17 +11,26 @@ public:
     Window(int width, int height, const std::string &title);
     ~Window();
 
+    Window(const Window &) = delete;
+    Window &operator=(const Window &) = delete;
+
     bool init();
-    void initImGui();     // New method
-    void shutdownImGui(); // New method
+    void initImGui();
+    void shutdownImGui();
     bool shouldClose() const;
     void swapBuffers();
     void pollEvents();
+    void waitEvents();
     void close();
 
     int getWidth() const { return width; }
     int getHeight() const { return height; }
     GLFWwindow *getHandle() const { return window; }
+
+    // Size of the drawable area in pixels; differs from the requested window
+    // size when the OS scales the window for a high-DPI monitor.
+    void getFramebufferSize(int &outWidth, int &outHeight) const;
+    bool isMinimized() const;
 
     // Sets the handler for input and window events.
     void setEventHandler(IEventHandler *handler);
@@ -38,6 +41,10 @@ private:
     int width;
     int height;
     std::string title;
+    bool glfwInitialized = false;
+    bool imguiInitialized = false;
+
+    void enableDebugOutput();
 
     // Static callbacks
     static void framebuffer_size_callback(GLFWwindow *window, int width, int height);

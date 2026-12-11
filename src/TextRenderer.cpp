@@ -1,4 +1,5 @@
 #include "TextRenderer.h"
+#include "Platform.h"
 #include <iostream>
 #include <glm/gtc/matrix_transform.hpp> // Required for glm::ortho
 
@@ -15,16 +16,15 @@ TextRenderer::TextRenderer(int screenWidth, int screenHeight)
     // Load the new text-specific shaders
     textShader = std::make_unique<Shader>("shaders/text.vs", "shaders/text.fs");
 
-    // Configure VAO/VBO for text rendering (2D quad)
-    glGenVertexArrays(1, &quadVAO);
-    glGenBuffers(1, &quadVBO);
-    glBindVertexArray(quadVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 4, NULL, GL_DYNAMIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), 0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    // One dynamic quad (6 vertices of vec4 <pos.xy, uv>) rewritten per glyph.
+    glCreateBuffers(1, &quadVBO);
+    glNamedBufferStorage(quadVBO, sizeof(float) * 6 * 4, nullptr, GL_DYNAMIC_STORAGE_BIT);
+
+    glCreateVertexArrays(1, &quadVAO);
+    glVertexArrayVertexBuffer(quadVAO, 0, quadVBO, 0, 4 * sizeof(float));
+    glEnableVertexArrayAttrib(quadVAO, 0);
+    glVertexArrayAttribFormat(quadVAO, 0, 4, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(quadVAO, 0, 0);
 
     // Initialize FreeType
     if (FT_Init_FreeType(&ft))
@@ -33,15 +33,24 @@ TextRenderer::TextRenderer(int screenWidth, int screenHeight)
         return;
     }
 
-    // Load a font
-    loadFont("C:/Windows/Fonts/calibri.ttf"); // Changed to Segoe UI font
+    const auto fontPath = platform::findSystemUiFont();
+    if (!fontPath)
+    {
+        std::cerr << "ERROR::FREETYPE: No system font found; axis labels are disabled. "
+                     "Set MESHVIEWER_FONT to a .ttf file."
+                  << std::endl;
+        return;
+    }
+    loadFont(fontPath->string());
 }
 
 TextRenderer::~TextRenderer()
 {
     // Clean up FreeType resources
-    FT_Done_Face(face);
-    FT_Done_FreeType(ft);
+    if (face)
+        FT_Done_Face(face);
+    if (ft)
+        FT_Done_FreeType(ft);
 
     // Delete OpenGL buffers
     if (quadVAO != 0)
@@ -62,6 +71,7 @@ void TextRenderer::loadFont(std::string fontPath)
     if (FT_New_Face(ft, fontPath.c_str(), 0, &face))
     {
         std::cerr << "ERROR::FREETYPE: Failed to load font: " << fontPath << std::endl;
+        face = nullptr;
         return;
     }
 
@@ -80,25 +90,26 @@ void TextRenderer::loadFont(std::string fontPath)
             std::cerr << "ERROR::FREETYPE: Failed to load Glyph: " << c << std::endl;
             continue;
         }
-        // Generate texture
-        unsigned int texture;
-        glGenTextures(1, &texture);
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_RED,
-            face->glyph->bitmap.width,
-            face->glyph->bitmap.rows,
-            0,
-            GL_RED,
-            GL_UNSIGNED_BYTE,
-            face->glyph->bitmap.buffer);
-        // Set texture options
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        // Generate texture. Glyphs such as the space have an empty bitmap;
+        // they still get a 1x1 texture so every character has a valid name.
+        const int glyphWidth = static_cast<int>(face->glyph->bitmap.width);
+        const int glyphHeight = static_cast<int>(face->glyph->bitmap.rows);
+        GLuint texture = 0;
+        glCreateTextures(GL_TEXTURE_2D, 1, &texture);
+        glTextureStorage2D(texture, 1, GL_R8, glyphWidth > 0 ? glyphWidth : 1, glyphHeight > 0 ? glyphHeight : 1);
+        if (glyphWidth > 0 && glyphHeight > 0)
+        {
+            glTextureSubImage2D(texture, 0, 0, 0, glyphWidth, glyphHeight, GL_RED, GL_UNSIGNED_BYTE, face->glyph->bitmap.buffer);
+        }
+        else
+        {
+            const unsigned char zero = 0;
+            glTextureSubImage2D(texture, 0, 0, 0, 1, 1, GL_RED, GL_UNSIGNED_BYTE, &zero);
+        }
+        glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         // Now store character for later use
         Character character = {
             texture,
@@ -107,8 +118,6 @@ void TextRenderer::loadFont(std::string fontPath)
             static_cast<unsigned int>(face->glyph->advance.x)};
         Characters.insert(std::pair<char, Character>(c, character));
     }
-    glBindTexture(GL_TEXTURE_2D, 0);
-
     // Restore default byte-alignment
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
@@ -128,6 +137,11 @@ CharacterMetrics TextRenderer::getCharacterMetrics(char c, float scale)
 
 void TextRenderer::renderText(const std::string &text, float x, float y, float scale, const glm::vec4 &color, const glm::mat4 &projection)
 {
+    if (Characters.empty())
+    {
+        return; // No font available
+    }
+
     // Enable blending
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -136,7 +150,7 @@ void TextRenderer::renderText(const std::string &text, float x, float y, float s
     textShader->setVec4("textColor", color);
     textShader->setMat4("projection", projection);
 
-    glActiveTexture(GL_TEXTURE0);
+    textShader->setInt("text", 0);
     glBindVertexArray(quadVAO);
 
     // Iterate through all characters
@@ -166,17 +180,15 @@ void TextRenderer::renderText(const std::string &text, float x, float y, float s
             {xpos + w, ypos, 1.0f, 1.0f},
             {xpos + w, ypos + h, 1.0f, 0.0f}};
         // Render glyph texture over quad
-        glBindTexture(GL_TEXTURE_2D, ch.TextureID);
+        glBindTextureUnit(0, ch.TextureID);
         // Update content of VBO memory
-        glBindBuffer(GL_ARRAY_BUFFER, quadVBO);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
-        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glNamedBufferSubData(quadVBO, 0, sizeof(vertices), vertices);
         // Render quad
         glDrawArrays(GL_TRIANGLES, 0, 6);
         // Now advance cursors for next glyph (note that advance is number of 1/64 pixels)
         x += (ch.Advance >> 6) * scale; // Bitshift by 6 to get value in pixels (2^6 = 64)
     }
     glBindVertexArray(0);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindTextureUnit(0, 0);
     glDisable(GL_BLEND);
 }

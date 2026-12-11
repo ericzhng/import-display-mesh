@@ -12,14 +12,8 @@
 #include "Background.h"
 #include "AxesWidget.h"
 #include "IEventHandler.h"
-#include "UiRenderer.h"   // Include UiRenderer
-#include "TextRenderer.h" // Include TextRenderer
-#include "CameraAnimator.h" // NEW: Include CameraAnimator header
-
-// ImGui
-#include "imgui.h"
-#include "backends/imgui_impl_glfw.h"
-#include "backends/imgui_impl_opengl3.h"
+#include "UiRenderer.h"
+#include "CameraAnimator.h"
 
 class Viewer : public IEventHandler, public IAxesWidgetListener
 {
@@ -28,7 +22,8 @@ public:
     ~Viewer();
 
     void init();
-    void loadModel(const std::string &path);
+    // Loads a model; on failure the current model stays and false is returned.
+    bool loadModel(const std::string &path);
     void render();
 
     // Input Handling - implementing IEventHandler
@@ -52,8 +47,7 @@ private:
     std::unique_ptr<Model> model;
     std::unique_ptr<Background> background;
     std::unique_ptr<AxesWidget> axesWidget;
-    std::unique_ptr<UiRenderer> uiRenderer;     // Add UiRenderer member
-    std::unique_ptr<TextRenderer> textRenderer; // Add TextRenderer member
+    std::unique_ptr<UiRenderer> uiRenderer;
 
     // Enum for model view modes
     enum class ModelViewMode
@@ -97,6 +91,7 @@ private:
     unsigned int m_xAxisVAO = 0, m_xAxisVBO = 0;
     unsigned int m_yAxisVAO = 0, m_yAxisVBO = 0;
     unsigned int m_majorGridVAO = 0, m_majorGridVBO = 0;
+    GLsizei m_majorGridVertexCount = 0;
 
     // Camera control variables
     float m_focalLength = 50.0f;
@@ -108,6 +103,7 @@ private:
     float m_summaryWindowHeight = 50.0f;          // New: Height reserved for the summary window
 
     void autoCenterAndOrientModel();
+    void openModelDialog();
     void drawGrid(int viewportWidth, int viewportHeight);
     void setupGrid();
     Axis m_lastAlignedAxis; // New: Stores the last intended aligned axis

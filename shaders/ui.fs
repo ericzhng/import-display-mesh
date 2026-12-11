@@ -1,4 +1,4 @@
-#version 330 core
+#version 460 core
 out vec4 FragColor;
 
 in vec2 vs_quad_pos; // Input from vertex shader (local quad position)

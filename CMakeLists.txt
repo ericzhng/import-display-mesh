@@ -1,87 +1,101 @@
+cmake_minimum_required(VERSION 3.25)
 
-cmake_minimum_required(VERSION 3.10)
+option(MESHVIEWER_ENABLE_CUDA "Build the CUDA-OpenGL interop layer and the example simulation" OFF)
 
-project(MeshViewer LANGUAGES CXX)
+project(MeshViewer VERSION 0.2.0 LANGUAGES C CXX)
 
-add_definitions(
-    -DIMGUI_ENABLE_DOCKING=1
-    -DIMGUI_ENABLE_VIEWPORTS=1
-)
+if(APPLE)
+    message(FATAL_ERROR "MeshViewer supports Windows and Linux only (OpenGL 4.6 is not available on macOS).")
+endif()
 
-# --- Set Standards ---
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Find Packages
-find_package(glfw3 REQUIRED)
-find_package(assimp REQUIRED)
+# --- Third-party packages (provided by vcpkg, see vcpkg.json) ---
+find_package(glfw3 CONFIG REQUIRED)
+find_package(assimp CONFIG REQUIRED)
 find_package(Freetype REQUIRED)
+find_package(glm CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 
-# Add GLM from the vendor directory. This creates the 'glm' target.
-add_subdirectory(vendor/glm)
+# --- Vendored C libraries ---
+# GLAD: OpenGL 4.6 core loader, generated with glad 0.1.36.
+add_library(glad STATIC vendor/glad/src/glad.c)
+target_include_directories(glad PUBLIC vendor/glad/include)
+target_link_libraries(glad PUBLIC ${CMAKE_DL_LIBS})
 
-# --- Project Sources ---
-# Gather all source and header files from the src directory.
-file(GLOB_RECURSE SOURCES "src/*.cpp")
-file(GLOB_RECURSE HEADERS "src/*.h")
+# tinyfiledialogs: native file/message dialogs (Win32 on Windows, zenity/kdialog on Linux).
+add_library(tinyfiledialogs STATIC vendor/tinyfiledialogs/tinyfiledialogs.c)
+target_include_directories(tinyfiledialogs PUBLIC vendor/tinyfiledialogs)
+if(WIN32)
+    target_link_libraries(tinyfiledialogs PRIVATE comdlg32 ole32 shell32 user32)
+endif()
 
-# # Example for GLM
-# include(FetchContent)
-# FetchContent_Declare(
-#   glm
-#   GIT_REPOSITORY https://github.com/g-truc/glm.git
-#   GIT_TAG 1.0.3 # Or latest
-# )
-# FetchContent_MakeAvailable(glm)
+# --- Viewer executable ---
+file(GLOB MESHVIEWER_SOURCES CONFIGURE_DEPENDS src/*.cpp)
+file(GLOB MESHVIEWER_HEADERS CONFIGURE_DEPENDS src/*.h)
 
-# --- Executable Target ---
-set_source_files_properties(vendor/glad/src/glad.c PROPERTIES LANGUAGE C)
-set_source_files_properties(vendor/tinyfiledialogs/tinyfiledialogs.c PROPERTIES LANGUAGE C)
-add_executable(MeshViewer
-    ${SOURCES}
-    src/UiRenderer.cpp
-    src/TextRenderer.cpp # Explicitly add TextRenderer.cpp
-    src/CameraAnimator.cpp # Explicitly add CameraAnimator.cpp
-    vendor/glad/src/glad.c
-    vendor/tinyfiledialogs/tinyfiledialogs.c
-    # ImGui Sources
-    vendor/imgui/imgui.cpp
-    vendor/imgui/imgui_draw.cpp
-    vendor/imgui/imgui_widgets.cpp
-    vendor/imgui/imgui_tables.cpp
-    vendor/imgui/backends/imgui_impl_glfw.cpp
-    vendor/imgui/backends/imgui_impl_opengl3.cpp
-)
+add_executable(MeshViewer ${MESHVIEWER_SOURCES} ${MESHVIEWER_HEADERS})
 
-target_include_directories(MeshViewer PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vendor/glad/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vendor/tinyfiledialogs"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vendor/imgui"
-    "${CMAKE_CURRENT_SOURCE_DIR}/vendor/imgui/backends"
-    ${ASSIMP_INCLUDE_DIRS}
-)
+target_include_directories(MeshViewer PRIVATE src)
 
 target_link_libraries(MeshViewer PRIVATE
+    glad
+    tinyfiledialogs
     glfw
     glm::glm
     assimp::assimp
     Freetype::Freetype
-    Comdlg32
-    Shell32
-    User32
+    imgui::imgui
 )
 
-add_custom_command(TARGET MeshViewer POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_SOURCE_DIR}/shaders"
-    "$<TARGET_FILE_DIR:MeshViewer>/shaders"
-    COMMENT "Copying shaders to output directory..."
-)
+# GLAD provides the GL declarations; stop GLFW from including system GL headers.
+target_compile_definitions(MeshViewer PRIVATE GLFW_INCLUDE_NONE)
 
+if(WIN32)
+    target_compile_definitions(MeshViewer PRIVATE NOMINMAX UNICODE _UNICODE)
+endif()
+
+if(MSVC)
+    target_compile_options(MeshViewer PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:/W3;/permissive-;/utf-8;/Zc:__cplusplus>")
+    # Debug builds keep a console for log output; other configurations are
+    # plain Win32 GUI apps that still use the standard main() entry point.
+    target_link_options(MeshViewer PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:/SUBSYSTEM:WINDOWS>
+        $<$<NOT:$<CONFIG:Debug>>:/ENTRY:mainCRTStartup>
+    )
+    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT MeshViewer)
+else()
+    target_compile_options(MeshViewer PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra>")
+endif()
+
+# --- Optional CUDA-OpenGL interop layer ---
+if(MESHVIEWER_ENABLE_CUDA)
+    if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES native)
+    endif()
+    enable_language(CUDA)
+    find_package(CUDAToolkit REQUIRED)
+
+    file(GLOB MESHVIEWER_CUDA_SOURCES CONFIGURE_DEPENDS src/cuda/*.cpp src/cuda/*.cu src/cuda/*.h)
+    target_sources(MeshViewer PRIVATE ${MESHVIEWER_CUDA_SOURCES})
+    target_link_libraries(MeshViewer PRIVATE CUDA::cudart)
+    target_compile_definitions(MeshViewer PRIVATE MESHVIEWER_WITH_CUDA=1)
+    set_target_properties(MeshViewer PROPERTIES CUDA_STANDARD 20 CUDA_STANDARD_REQUIRED ON)
+    if(MSVC)
+        # Forward the host-compiler flags that nvcc does not understand directly.
+        target_compile_options(MeshViewer PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>)
+    endif()
+endif()
+
+# --- Runtime resources ---
+# The viewer locates shaders/ and examples/ next to its executable.
 add_custom_command(TARGET MeshViewer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_SOURCE_DIR}/examples"
-    "$<TARGET_FILE_DIR:MeshViewer>/examples"
-    COMMENT "Copying example models to output directory..."
+        "${CMAKE_SOURCE_DIR}/shaders" "$<TARGET_FILE_DIR:MeshViewer>/shaders"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/examples" "$<TARGET_FILE_DIR:MeshViewer>/examples"
+    COMMENT "Copying shaders and example models to the output directory..."
 )

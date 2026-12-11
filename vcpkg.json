@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "meshviewer",
+  "version": "0.2.0",
+  "description": "OpenGL 4.6 mesh viewer with optional CUDA-OpenGL interop",
+  "supports": "(windows | linux) & x64",
+  "dependencies": [
+    "assimp",
+    "freetype",
+    "glfw3",
+    "glm",
+    {
+      "name": "imgui",
+      "features": [
+        "docking-experimental",
+        "glfw-binding",
+        "opengl3-binding"
+      ]
+    }
+  ]
+}

@@ -1,11 +1,14 @@
 #include "Viewer.h"
 #include "Background.h"
 #include "AxesWidget.h"
-#include "TextRenderer.h" // Include TextRenderer
+#include "Platform.h"
 #include "Style.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <iostream>
+#include <vector>
 #include <tinyfiledialogs.h>
+#include "imgui.h"
 
 const float CAMERA_ANIMATION_DURATION = 0.5f; // Duration for camera animations
 
@@ -46,12 +49,15 @@ Viewer::Viewer(int width, int height)
 {
     background = std::make_unique<Background>();
     uiRenderer = std::make_unique<UiRenderer>();                                      // Initialize UiRenderer
-    axesWidget = std::make_unique<AxesWidget>(width, height, uiRenderer.get(), this); // Initialize AxesWidget with screen dimensions, uiRenderer, and listener
-    textRenderer = std::make_unique<TextRenderer>(width, height);                     // Initialize TextRenderer
+    axesWidget = std::make_unique<AxesWidget>(width, height, uiRenderer.get(), this);
 }
 
 Viewer::~Viewer()
 {
+    const GLuint vaos[] = {m_xAxisVAO, m_yAxisVAO, m_majorGridVAO};
+    const GLuint vbos[] = {m_xAxisVBO, m_yAxisVBO, m_majorGridVBO};
+    glDeleteVertexArrays(3, vaos);
+    glDeleteBuffers(3, vbos);
 }
 
 void Viewer::init()
@@ -87,9 +93,15 @@ void Viewer::setBackgroundTheme(bool isDarkTheme)
     }
 }
 
-void Viewer::loadModel(const std::string &path)
+bool Viewer::loadModel(const std::string &path)
 {
-    model = std::make_unique<Model>(path.c_str());
+    auto loaded = std::make_unique<Model>(path.c_str());
+    if (loaded->isEmpty())
+    {
+        platform::showErrorMessage("MeshViewer", "Could not load a triangle mesh from:\n" + path);
+        return false;
+    }
+    model = std::move(loaded);
 
     // Setup model drop animation
     glm::vec3 modelCenter = model->GetCenter();
@@ -115,6 +127,24 @@ void Viewer::loadModel(const std::string &path)
     // Adjust grid size based on model's max dimension
     m_gridExtent = static_cast<int>(maxDim * 5.0f / m_gridSpacing) + 1;
     setupGrid();
+    return true;
+}
+
+void Viewer::openModelDialog()
+{
+    const char *filterPatterns[] = {"*.obj", "*.stl", "*.ply", "*.off", "*.fbx", "*.gltf", "*.glb", "*.dae", "*.3ds"};
+    const char *fileName = tinyfd_openFileDialog(
+        "Open 3D Model",
+        "", // Start in the last used / current directory
+        static_cast<int>(std::size(filterPatterns)),
+        filterPatterns,
+        "3D models (obj, stl, ply, off, fbx, gltf, glb, dae, 3ds)",
+        0); // Single selection
+
+    if (fileName)
+    {
+        loadModel(fileName);
+    }
 }
 
 void Viewer::autoCenterAndOrientModel()
@@ -408,19 +438,7 @@ void Viewer::render()
             }
             if (ImGui::MenuItem("Import Model (I)"))
             {
-                char const *lTheOpenFileName;
-                char const *lFilterPatterns[2] = {"*.obj", "*.stl"};
-                lTheOpenFileName = tinyfd_openFileDialog(
-                    "Open 3D Model", "", 2, lFilterPatterns, "3D Model Files (*.obj, *.stl)", 0);
-                if (lTheOpenFileName)
-                {
-                    std::string filePath(lTheOpenFileName);
-                    loadModel(filePath);
-                }
-                else
-                {
-                    std::cout << "No file selected." << std::endl;
-                }
+                openModelDialog();
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Toggle Debug Window (D)", nullptr, m_showDebugWindow))
@@ -712,11 +730,12 @@ void Viewer::onResize(int w, int h)
     width = w;
     height = h;
 
-    m_lastWindowAspectRatio = static_cast<float>(width) / height;
-    // Update TextRenderer and AxesWidget with new screen dimensions
-    // Re-initialize unique_ptrs to recreate objects with new dimensions
-    textRenderer = std::make_unique<TextRenderer>(width, height);
-    axesWidget = std::make_unique<AxesWidget>(width, height, uiRenderer.get(), this);
+    if (height > 0)
+    {
+        m_lastWindowAspectRatio = static_cast<float>(width) / height;
+    }
+    // AxesWidget and its TextRenderer take the viewport at draw time, so they
+    // are not recreated (which would reload the font on every resize event).
 }
 
 void Viewer::onKey(int key, int action)
@@ -772,30 +791,9 @@ void Viewer::onKey(int key, int action)
         setBackgroundTheme(g_isDarkMode);
     }
 
-    if (key == GLFW_KEY_I && action == GLFW_PRESS) // New: Open file dialog to import model
+    if (key == GLFW_KEY_I && action == GLFW_PRESS)
     {
-        char const *lTheOpenFileName;
-        char const *lFilterPatterns[2] = {"*.obj", "*.stl"}; // Filter for .obj and .stl files
-
-        lTheOpenFileName = tinyfd_openFileDialog(
-            "Open 3D Model",
-            "", // Default path: empty, opens in current directory or last used
-            2,  // Number of filter patterns
-            lFilterPatterns,
-            "3D Model Files (*.obj, *.stl)",
-            0 // Allow multiple selections: 0 for single, 1 for multiple
-        );
-
-        if (lTheOpenFileName) // If a file was selected
-        {
-            std::string filePath(lTheOpenFileName);
-            loadModel(filePath); // Load the selected model
-            // std::cout << "I key pressed. Loaded model: " << filePath << std::endl;
-        }
-        else
-        {
-            std::cout << "I key pressed. No file selected." << std::endl;
-        }
+        openModelDialog();
     }
 
     if (key == GLFW_KEY_D && action == GLFW_PRESS)
@@ -925,8 +923,7 @@ void Viewer::drawGrid(int viewportWidth, int viewportHeight)
     // Draw major grid lines (half transparent)
     m_gridShader->setVec4("gridColor", glm::vec4(m_gridColor.r, m_gridColor.g, m_gridColor.b, 0.5f)); // Half transparent
     glBindVertexArray(m_majorGridVAO);
-    int numMajorGridVertices = (m_gridExtent * 2) * 2 + (m_gridExtent * 2) * 2; // (Number of lines in X-dir * 2 vertices) + (Number of lines in Y-dir * 2 vertices)
-    glDrawArrays(GL_LINES, 0, numMajorGridVertices);
+    glDrawArrays(GL_LINES, 0, m_majorGridVertexCount);
     glBindVertexArray(0);
 
     glEnable(GL_DEPTH_TEST); // Re-enable depth test for other objects
@@ -935,49 +932,32 @@ void Viewer::drawGrid(int viewportWidth, int viewportHeight)
 
 void Viewer::setupGrid()
 {
-    // Delete existing VAO/VBOs if they exist
-    if (m_xAxisVAO != 0)
-        glDeleteVertexArrays(1, &m_xAxisVAO);
-    if (m_xAxisVBO != 0)
-        glDeleteBuffers(1, &m_xAxisVBO);
-    if (m_yAxisVAO != 0)
-        glDeleteVertexArrays(1, &m_yAxisVAO);
-    if (m_yAxisVBO != 0)
-        glDeleteBuffers(1, &m_yAxisVBO);
-    if (m_majorGridVAO != 0)
-        glDeleteVertexArrays(1, &m_majorGridVAO);
-    if (m_majorGridVBO != 0)
-        glDeleteBuffers(1, &m_majorGridVBO);
+    // Delete existing VAO/VBOs (glDelete* ignores the name 0)
+    const GLuint vaos[] = {m_xAxisVAO, m_yAxisVAO, m_majorGridVAO};
+    const GLuint vbos[] = {m_xAxisVBO, m_yAxisVBO, m_majorGridVBO};
+    glDeleteVertexArrays(3, vaos);
+    glDeleteBuffers(3, vbos);
+
+    // Creates an immutable line buffer and a VAO with attribute 0 = vec3 position.
+    auto createLineBuffer = [](const std::vector<glm::vec3> &points, GLuint &vao, GLuint &vbo)
+    {
+        glCreateBuffers(1, &vbo);
+        glNamedBufferStorage(vbo, points.size() * sizeof(glm::vec3), points.data(), 0);
+
+        glCreateVertexArrays(1, &vao);
+        glVertexArrayVertexBuffer(vao, 0, vbo, 0, sizeof(glm::vec3));
+        glEnableVertexArrayAttrib(vao, 0);
+        glVertexArrayAttribFormat(vao, 0, 3, GL_FLOAT, GL_FALSE, 0);
+        glVertexArrayAttribBinding(vao, 0, 0);
+    };
 
     float maxCoord = m_gridExtent * m_gridSpacing;
 
     // --- X-Axis (Red) ---
-    std::vector<glm::vec3> xAxisVertices;
-    xAxisVertices.push_back(glm::vec3(-maxCoord, 0.0f, 0.0f));
-    xAxisVertices.push_back(glm::vec3(maxCoord, 0.0f, 0.0f));
-    glGenVertexArrays(1, &m_xAxisVAO);
-    glGenBuffers(1, &m_xAxisVBO);
-    glBindVertexArray(m_xAxisVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_xAxisVBO);
-    glBufferData(GL_ARRAY_BUFFER, xAxisVertices.size() * sizeof(glm::vec3), xAxisVertices.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void *)0);
-    glEnableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    createLineBuffer({glm::vec3(-maxCoord, 0.0f, 0.0f), glm::vec3(maxCoord, 0.0f, 0.0f)}, m_xAxisVAO, m_xAxisVBO);
 
     // --- Y-Axis (Green) ---
-    std::vector<glm::vec3> yAxisVertices;
-    yAxisVertices.push_back(glm::vec3(0.0f, -maxCoord, 0.0f));
-    yAxisVertices.push_back(glm::vec3(0.0f, maxCoord, 0.0f));
-    glGenVertexArrays(1, &m_yAxisVAO);
-    glGenBuffers(1, &m_yAxisVBO);
-    glBindVertexArray(m_yAxisVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_yAxisVBO);
-    glBufferData(GL_ARRAY_BUFFER, yAxisVertices.size() * sizeof(glm::vec3), yAxisVertices.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void *)0);
-    glEnableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    createLineBuffer({glm::vec3(0.0f, -maxCoord, 0.0f), glm::vec3(0.0f, maxCoord, 0.0f)}, m_yAxisVAO, m_yAxisVBO);
 
     // --- Major Grid Lines (excluding axes) ---
     std::vector<glm::vec3> majorGridVertices;
@@ -1000,17 +980,6 @@ void Viewer::setupGrid()
         majorGridVertices.push_back(glm::vec3(x, -maxCoord, 0.0f));
         majorGridVertices.push_back(glm::vec3(x, maxCoord, 0.0f));
     }
-
-    glGenVertexArrays(1, &m_majorGridVAO);
-    glGenBuffers(1, &m_majorGridVBO);
-    glBindVertexArray(m_majorGridVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_majorGridVBO);
-    glBufferData(GL_ARRAY_BUFFER, majorGridVertices.size() * sizeof(glm::vec3), majorGridVertices.data(), GL_STATIC_DRAW);
-
-    // Position attribute
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), (void *)0);
-    glEnableVertexAttribArray(0);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
+    m_majorGridVertexCount = static_cast<GLsizei>(majorGridVertices.size());
+    createLineBuffer(majorGridVertices, m_majorGridVAO, m_majorGridVBO);
 }
