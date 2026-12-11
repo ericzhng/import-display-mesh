@@ -13,6 +13,9 @@
 #ifdef MESHVIEWER_WITH_CUDA
 #include "cuda/CudaInteropHost.h"
 #endif
+#ifdef MESHVIEWER_WITH_OPTIX
+#include "optix/RayTracedView.h"
+#endif
 
 const float CAMERA_ANIMATION_DURATION = 0.5f; // Duration for camera animations
 
@@ -58,6 +61,9 @@ Viewer::Viewer(int width, int height)
 
 Viewer::~Viewer()
 {
+#ifdef MESHVIEWER_WITH_OPTIX
+    m_rayTracer.reset(); // Uses m_cuda
+#endif
 #ifdef MESHVIEWER_WITH_CUDA
     m_cuda.reset(); // Unregister GL buffers from CUDA before they are deleted
 #endif
@@ -93,7 +99,20 @@ void Viewer::init()
 #ifdef MESHVIEWER_WITH_CUDA
     m_cuda = std::make_unique<meshviewer::CudaInteropHost>();
 #endif
+#ifdef MESHVIEWER_WITH_OPTIX
+    m_rayTracer = std::make_unique<meshviewer::optix::RayTracedView>(*m_cuda);
+#endif
 }
+
+#ifdef MESHVIEWER_WITH_OPTIX
+void Viewer::toggleRayTracing()
+{
+    if (m_rayTracer && !m_rayTracer->setEnabled(!m_rayTracer->isEnabled()))
+    {
+        m_showRayTracingWindow = true; // Show why OptiX could not start
+    }
+}
+#endif
 
 #ifdef MESHVIEWER_WITH_CUDA
 void Viewer::setSimulation(std::unique_ptr<meshviewer::ISimulation> simulation)
@@ -295,62 +314,84 @@ void Viewer::render()
         glm::mat4 modelMatrix = glm::mat4(1.0f);
         mainShader->setMat4("model", modelMatrix);
 
-        switch (m_modelViewMode)
+        bool rayTraced = false;
+#ifdef MESHVIEWER_WITH_OPTIX
+        if (m_rayTracer && m_rayTracer->isEnabled())
         {
-        case ModelViewMode::Shaded:
-            glDisable(GL_BLEND);  // Ensure blending is off for opaque rendering
-            glDepthMask(GL_TRUE); // Ensure depth writing is on
-            mainShader->setBool("u_lightingEnabled", m_lightingEnabled);
-            glPolygonOffset(1.0, 1.0);
-            glEnable(GL_POLYGON_OFFSET_FILL);
-            mainShader->setVec4("objectColor", glm::vec4(0.95f, 0.95f, 0.95f, 1.0f)); // Opaque white-ish
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-            model->Draw();
-            glDisable(GL_POLYGON_OFFSET_FILL);
-            break;
+            meshviewer::optix::RayTracedView::Frame frame;
+            frame.view = view;
+            frame.projection = projection;
+            frame.viewportWidth = mainRenderWidth;
+            frame.viewportHeight = mainRenderHeight;
+            frame.baseColor = glm::vec3(0.95f);
+            frame.lightingEnabled = m_lightingEnabled;
+            frame.ambientStrength = m_ambientStrength;
+            frame.boundsMin = model->GetBoundingBoxMin();
+            frame.boundsMax = model->GetBoundingBoxMax();
+            // Falls back to rasterization if nothing was traced.
+            rayTraced = m_rayTracer->render(frame);
+        }
+#endif
 
-        case ModelViewMode::Wireframe:
-            // First, draw the solid model without writing to depth (so wireframe can be seen through it)
-            glDepthMask(GL_FALSE);                                                    // Disable depth writing for the underlying solid model
-            mainShader->setBool("u_lightingEnabled", m_lightingEnabled);              // Keep lighting for the underlying shaded part
-            mainShader->setVec4("objectColor", glm::vec4(0.95f, 0.95f, 0.95f, 0.2f)); // Semi-transparent shaded part
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-            glEnable(GL_BLEND); // Enable blending for transparency
-            model->Draw();
+        if (!rayTraced)
+        {
+            switch (m_modelViewMode)
+            {
+            case ModelViewMode::Shaded:
+                glDisable(GL_BLEND);  // Ensure blending is off for opaque rendering
+                glDepthMask(GL_TRUE); // Ensure depth writing is on
+                mainShader->setBool("u_lightingEnabled", m_lightingEnabled);
+                glPolygonOffset(1.0, 1.0);
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                mainShader->setVec4("objectColor", glm::vec4(0.95f, 0.95f, 0.95f, 1.0f)); // Opaque white-ish
+                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+                model->Draw();
+                glDisable(GL_POLYGON_OFFSET_FILL);
+                break;
 
-            // Then, draw the wireframe on top
-            glDepthMask(GL_TRUE);                                                  // Enable depth writing for the wireframe (so it doesn't draw over everything)
-            mainShader->setBool("u_lightingEnabled", false);                       // No lighting for wireframe
-            mainShader->setVec4("objectColor", glm::vec4(0.0f, 0.5f, 1.0f, 1.0f)); // Opaque blue wireframe on top
-            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-            glLineWidth(1.0f); // Default wireframe thickness
-            model->Draw();
+            case ModelViewMode::Wireframe:
+                // First, draw the solid model without writing to depth (so wireframe can be seen through it)
+                glDepthMask(GL_FALSE);                                                    // Disable depth writing for the underlying solid model
+                mainShader->setBool("u_lightingEnabled", m_lightingEnabled);              // Keep lighting for the underlying shaded part
+                mainShader->setVec4("objectColor", glm::vec4(0.95f, 0.95f, 0.95f, 0.2f)); // Semi-transparent shaded part
+                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+                glEnable(GL_BLEND); // Enable blending for transparency
+                model->Draw();
 
-            glDisable(GL_BLEND);                       // Disable blending after drawing transparent objects
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); // Reset polygon mode
-            break;
+                // Then, draw the wireframe on top
+                glDepthMask(GL_TRUE);                                                  // Enable depth writing for the wireframe (so it doesn't draw over everything)
+                mainShader->setBool("u_lightingEnabled", false);                       // No lighting for wireframe
+                mainShader->setVec4("objectColor", glm::vec4(0.0f, 0.5f, 1.0f, 1.0f)); // Opaque blue wireframe on top
+                glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+                glLineWidth(1.0f); // Default wireframe thickness
+                model->Draw();
 
-        case ModelViewMode::ShadedWithEdges:
-            glDisable(GL_BLEND);  // Ensure blending is off for opaque rendering
-            glDepthMask(GL_TRUE); // Ensure depth writing is on
-            // Draw solid shaded model
-            mainShader->setBool("u_lightingEnabled", m_lightingEnabled);
-            glPolygonOffset(1.0, 1.0);
-            glEnable(GL_POLYGON_OFFSET_FILL);
-            mainShader->setVec4("objectColor", glm::vec4(0.95f, 0.95f, 0.95f, 1.0f)); // Opaque white-ish
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-            model->Draw();
-            glDisable(GL_POLYGON_OFFSET_FILL);
+                glDisable(GL_BLEND);                       // Disable blending after drawing transparent objects
+                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); // Reset polygon mode
+                break;
 
-            // Draw wireframe overlay
-            mainShader->setBool("u_lightingEnabled", false);                       // No lighting for wireframe overlay
-            mainShader->setVec4("objectColor", glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)); // Red edges
-            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
-            glLineWidth(0.5f); // Thinner edges
-            model->Draw();
-            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);                   // Reset to fill for next draw calls
-            mainShader->setBool("u_lightingEnabled", m_lightingEnabled); // Restore lighting state
-            break;
+            case ModelViewMode::ShadedWithEdges:
+                glDisable(GL_BLEND);  // Ensure blending is off for opaque rendering
+                glDepthMask(GL_TRUE); // Ensure depth writing is on
+                // Draw solid shaded model
+                mainShader->setBool("u_lightingEnabled", m_lightingEnabled);
+                glPolygonOffset(1.0, 1.0);
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                mainShader->setVec4("objectColor", glm::vec4(0.95f, 0.95f, 0.95f, 1.0f)); // Opaque white-ish
+                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+                model->Draw();
+                glDisable(GL_POLYGON_OFFSET_FILL);
+
+                // Draw wireframe overlay
+                mainShader->setBool("u_lightingEnabled", false);                       // No lighting for wireframe overlay
+                mainShader->setVec4("objectColor", glm::vec4(1.0f, 0.0f, 0.0f, 1.0f)); // Red edges
+                glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+                glLineWidth(0.5f); // Thinner edges
+                model->Draw();
+                glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);                   // Reset to fill for next draw calls
+                mainShader->setBool("u_lightingEnabled", m_lightingEnabled); // Restore lighting state
+                break;
+            }
         }
 
         // 3. Draw Axes Widget
@@ -400,6 +441,10 @@ void Viewer::render()
             }
             ImGui::SameLine();
             ImGui::Text("| Projection: %s", usePerspective ? "Perspective" : "Orthographic");
+#ifdef MESHVIEWER_WITH_OPTIX
+            ImGui::SameLine();
+            ImGui::Text("| Renderer: %s", m_rayTracer && m_rayTracer->isEnabled() ? "OptiX ray tracing" : "Rasterization");
+#endif
 
             if (model)
             {
@@ -504,6 +549,17 @@ void Viewer::render()
             if (ImGui::MenuItem("Toggle Simulation Window (S)", nullptr, m_showSimulationWindow))
             {
                 m_showSimulationWindow = !m_showSimulationWindow;
+            }
+#endif
+#ifdef MESHVIEWER_WITH_OPTIX
+            ImGui::Separator();
+            if (ImGui::MenuItem("Ray Tracing (O)", nullptr, m_rayTracer && m_rayTracer->isEnabled()))
+            {
+                toggleRayTracing();
+            }
+            if (ImGui::MenuItem("Toggle Ray Tracing Window", nullptr, m_showRayTracingWindow))
+            {
+                m_showRayTracingWindow = !m_showRayTracingWindow;
             }
 #endif
             ImGui::EndPopup();
@@ -647,6 +703,12 @@ void Viewer::render()
         if (m_cuda && m_showSimulationWindow)
         {
             m_cuda->drawUi(&m_showSimulationWindow);
+        }
+#endif
+#ifdef MESHVIEWER_WITH_OPTIX
+        if (m_rayTracer && m_showRayTracingWindow)
+        {
+            m_rayTracer->drawUi(&m_showRayTracingWindow);
         }
 #endif
 
@@ -878,6 +940,12 @@ void Viewer::onKey(int key, int action)
     if (key == GLFW_KEY_R && action == GLFW_PRESS && m_cuda)
     {
         m_cuda->reset();
+    }
+#endif
+#ifdef MESHVIEWER_WITH_OPTIX
+    if (key == GLFW_KEY_O && action == GLFW_PRESS)
+    {
+        toggleRayTracing();
     }
 #endif
 }

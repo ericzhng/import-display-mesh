@@ -56,6 +56,25 @@ namespace meshviewer
         // ImGui window with device info and playback controls.
         void drawUi(bool *open);
 
+        // --- Access for other GPU consumers (e.g. the OptiX ray tracer) ---
+
+        // Stream used for all interop work. Work queued on it inside
+        // withMappedMeshes() is ordered before later OpenGL draws.
+        cudaStream_t stream() const { return m_stream; }
+        size_t meshCount() const { return m_meshes.size(); }
+
+        // Bumped when a model is attached or detached (mesh count, vertex or
+        // index counts may differ: acceleration structures must be rebuilt).
+        uint64_t topologyVersion() const { return m_topologyVersion; }
+        // Bumped whenever vertex positions or normals may have changed.
+        uint64_t geometryVersion() const { return m_geometryVersion; }
+
+        using MeshCallback = std::function<void(std::span<const DeviceMeshView>)>;
+
+        // Maps every registered buffer on stream(), calls fn with the device
+        // views, then unmaps. Does nothing when no model is attached.
+        void withMappedMeshes(const MeshCallback &fn);
+
     private:
         struct MeshResources
         {
@@ -68,10 +87,6 @@ namespace meshviewer
             uint32_t indexCount = 0;
         };
 
-        using MeshCallback = std::function<void(std::span<const DeviceMeshView>)>;
-
-        // Maps every registered buffer, calls fn with the device views, unmaps.
-        void withMappedMeshes(const MeshCallback &fn);
         void notifyModelLoaded();
         void fail(const std::string &what);
 
@@ -88,6 +103,9 @@ namespace meshviewer
         std::unique_ptr<ISimulation> m_simulation;
         std::vector<MeshResources> m_meshes;
         ModelInfo m_modelInfo{};
+
+        uint64_t m_topologyVersion = 0;
+        uint64_t m_geometryVersion = 0;
 
         bool m_running = false;
         bool m_stepRequested = false;

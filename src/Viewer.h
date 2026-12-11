@@ -22,6 +22,12 @@ namespace meshviewer
     class ISimulation;
 }
 #endif
+#ifdef MESHVIEWER_WITH_OPTIX
+namespace meshviewer::optix
+{
+    class RayTracedView;
+}
+#endif
 
 class Viewer : public IEventHandler, public IAxesWidgetListener
 {
@@ -127,6 +133,13 @@ private:
     // Declared last so it is destroyed first: it must unregister the model's
     // GL buffers from CUDA before the model deletes them.
     std::unique_ptr<meshviewer::CudaInteropHost> m_cuda;
+#endif
+#ifdef MESHVIEWER_WITH_OPTIX
+    // Declared after m_cuda so it is destroyed before it: it maps the model's
+    // buffers through m_cuda.
+    std::unique_ptr<meshviewer::optix::RayTracedView> m_rayTracer;
+    bool m_showRayTracingWindow = false;
+    void toggleRayTracing();
 #endif
     // ... existing members ...
     float getUiScale() const;

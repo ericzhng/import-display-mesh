@@ -28,6 +28,34 @@
             "environment": [],
             "console": "integratedTerminal",
             "externalConsole": false
+        },
+        {
+            "name": "Launch MeshViewer (OptiX Debug)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/windows-msvc-optix/Debug/MeshViewer.exe",
+            "args": [
+                "${workspaceFolder}/examples/cube.obj"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "console": "integratedTerminal",
+            "externalConsole": false
+        },
+        {
+            "name": "Launch MeshViewer (OptiX Release)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/windows-msvc-optix/Release/MeshViewer.exe",
+            "args": [
+                "${workspaceFolder}/examples/cube.obj"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [],
+            "console": "integratedTerminal",
+            "externalConsole": false
         }
     ]
 }

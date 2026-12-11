@@ -1,11 +1,16 @@
 cmake_minimum_required(VERSION 3.25)
 
 option(MESHVIEWER_ENABLE_CUDA "Build the CUDA-OpenGL interop layer and the example simulation" OFF)
+option(MESHVIEWER_ENABLE_OPTIX "Build the OptiX ray-tracing path (needs MESHVIEWER_ENABLE_CUDA and the OptiX SDK)" OFF)
 
 project(MeshViewer VERSION 0.2.0 LANGUAGES C CXX)
 
 if(APPLE)
     message(FATAL_ERROR "MeshViewer supports Windows and Linux only (OpenGL 4.6 is not available on macOS).")
+endif()
+
+if(MESHVIEWER_ENABLE_OPTIX AND NOT MESHVIEWER_ENABLE_CUDA)
+    message(FATAL_ERROR "MESHVIEWER_ENABLE_OPTIX requires MESHVIEWER_ENABLE_CUDA=ON.")
 endif()
 
 # --- Optional CUDA language setup ---
@@ -99,6 +104,61 @@ if(MESHVIEWER_ENABLE_CUDA)
         # Forward the host-compiler flags that nvcc does not understand directly.
         target_compile_options(MeshViewer PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>)
     endif()
+endif()
+
+# --- Optional OptiX ray-tracing path ---
+if(MESHVIEWER_ENABLE_OPTIX)
+    # The OptiX SDK is header-only; the implementation ships with the NVIDIA
+    # driver. Point OptiX_INSTALL_DIR (CMake or environment variable) at the
+    # SDK, or let the search below find the newest default install.
+    set(_optix_hints "${OptiX_INSTALL_DIR}" "$ENV{OptiX_INSTALL_DIR}" "$ENV{OPTIX_ROOT}")
+    if(WIN32)
+        file(GLOB _optix_sdks "C:/ProgramData/NVIDIA Corporation/OptiX SDK *")
+    else()
+        file(GLOB _optix_sdks "$ENV{HOME}/NVIDIA-OptiX-SDK-*" "/opt/NVIDIA-OptiX-SDK-*" "/opt/optix*")
+    endif()
+    list(SORT _optix_sdks COMPARE NATURAL ORDER DESCENDING)
+    find_path(OptiX_INCLUDE_DIR
+        NAMES optix.h optix_stubs.h optix_function_table_definition.h
+        HINTS ${_optix_hints}
+        PATHS ${_optix_sdks}
+        PATH_SUFFIXES include
+        NO_DEFAULT_PATH)
+    if(NOT OptiX_INCLUDE_DIR)
+        message(FATAL_ERROR
+            "OptiX SDK not found. Install it from https://developer.nvidia.com/designworks/optix/download "
+            "and set OptiX_INSTALL_DIR to its folder (the one that contains include/optix.h).")
+    endif()
+    message(STATUS "OptiX headers: ${OptiX_INCLUDE_DIR}")
+
+    # Device programs are compiled to PTX, which OptiX compiles for the GPU
+    # at startup. A virtual architecture keeps one PTX valid on newer GPUs.
+    set(MESHVIEWER_OPTIX_PTX_ARCH "75-virtual" CACHE STRING
+        "CUDA architecture for the OptiX PTX (a single virtual architecture)")
+    add_library(MeshViewerOptixPrograms OBJECT src/optix/device/RayPrograms.cu)
+    target_include_directories(MeshViewerOptixPrograms PRIVATE "${OptiX_INCLUDE_DIR}" src)
+    set_target_properties(MeshViewerOptixPrograms PROPERTIES
+        CUDA_PTX_COMPILATION ON
+        CUDA_ARCHITECTURES "${MESHVIEWER_OPTIX_PTX_ARCH}"
+        CUDA_STANDARD 17
+        CUDA_STANDARD_REQUIRED ON)
+    target_compile_options(MeshViewerOptixPrograms PRIVATE --use_fast_math -lineinfo)
+
+    file(GLOB MESHVIEWER_OPTIX_SOURCES CONFIGURE_DEPENDS src/optix/*.cpp src/optix/*.h)
+    target_sources(MeshViewer PRIVATE ${MESHVIEWER_OPTIX_SOURCES})
+    target_include_directories(MeshViewer PRIVATE "${OptiX_INCLUDE_DIR}")
+    target_compile_definitions(MeshViewer PRIVATE MESHVIEWER_WITH_OPTIX=1)
+    # optix_stubs.h loads the driver's OptiX library at runtime.
+    target_link_libraries(MeshViewer PRIVATE ${CMAKE_DL_LIBS})
+    add_dependencies(MeshViewer MeshViewerOptixPrograms)
+
+    add_custom_command(TARGET MeshViewer POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MeshViewer>/ptx"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_OBJECTS:MeshViewerOptixPrograms>" "$<TARGET_FILE_DIR:MeshViewer>/ptx"
+        COMMAND_EXPAND_LISTS
+        COMMENT "Copying OptiX PTX to the output directory..."
+    )
 endif()
 
 # --- Runtime resources ---

@@ -26,6 +26,12 @@
             "cacheVariables": { "MESHVIEWER_ENABLE_CUDA": "ON" }
         },
         {
+            "name": "windows-msvc-optix",
+            "displayName": "Windows x64 (MSVC) + CUDA interop + OptiX ray tracing",
+            "inherits": "windows-msvc-cuda",
+            "cacheVariables": { "MESHVIEWER_ENABLE_OPTIX": "ON" }
+        },
+        {
             "name": "linux-gcc",
             "displayName": "Linux x64 (GCC, Ninja Multi-Config)",
             "inherits": "base",
@@ -50,6 +56,12 @@
             "displayName": "Linux x64 (GCC) + CUDA interop",
             "inherits": "linux-gcc",
             "cacheVariables": { "MESHVIEWER_ENABLE_CUDA": "ON" }
+        },
+        {
+            "name": "linux-gcc-optix",
+            "displayName": "Linux x64 (GCC) + CUDA interop + OptiX ray tracing",
+            "inherits": "linux-gcc-cuda",
+            "cacheVariables": { "MESHVIEWER_ENABLE_OPTIX": "ON" }
         }
     ],
     "buildPresets": [
@@ -57,10 +69,14 @@
         { "name": "windows-release",      "configurePreset": "windows-msvc",      "configuration": "Release" },
         { "name": "windows-cuda-debug",   "configurePreset": "windows-msvc-cuda", "configuration": "Debug" },
         { "name": "windows-cuda-release", "configurePreset": "windows-msvc-cuda", "configuration": "Release" },
+        { "name": "windows-optix-debug",   "configurePreset": "windows-msvc-optix", "configuration": "Debug" },
+        { "name": "windows-optix-release", "configurePreset": "windows-msvc-optix", "configuration": "Release" },
         { "name": "linux-debug",          "configurePreset": "linux-gcc",         "configuration": "Debug" },
         { "name": "linux-release",        "configurePreset": "linux-gcc",         "configuration": "Release" },
         { "name": "linux-clang-debug",    "configurePreset": "linux-clang",       "configuration": "Debug" },
         { "name": "linux-cuda-debug",     "configurePreset": "linux-gcc-cuda",    "configuration": "Debug" },
-        { "name": "linux-cuda-release",   "configurePreset": "linux-gcc-cuda",    "configuration": "Release" }
+        { "name": "linux-cuda-release",   "configurePreset": "linux-gcc-cuda",    "configuration": "Release" },
+        { "name": "linux-optix-debug",    "configurePreset": "linux-gcc-optix",   "configuration": "Debug" },
+        { "name": "linux-optix-release",  "configurePreset": "linux-gcc-optix",   "configuration": "Release" }
     ]
 }

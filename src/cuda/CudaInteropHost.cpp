@@ -182,6 +182,8 @@ namespace meshviewer
 
             m_time = 0.0f;
             m_lastError.clear();
+            ++m_topologyVersion;
+            ++m_geometryVersion;
             if (m_simulation)
             {
                 notifyModelLoaded();
@@ -208,6 +210,11 @@ namespace meshviewer
             freeDevice(r.restPositions);
             freeDevice(r.restNormals);
         }
+        if (!m_meshes.empty())
+        {
+            ++m_topologyVersion;
+            ++m_geometryVersion;
+        }
         m_meshes.clear();
         m_timingPending = false;
     }
@@ -218,6 +225,7 @@ namespace meshviewer
         {
             withMappedMeshes([this](std::span<const DeviceMeshView> views)
                              { m_simulation->onModelLoaded(views, m_modelInfo, m_stream); });
+            ++m_geometryVersion;
         }
         catch (const std::exception &e)
         {
@@ -315,6 +323,7 @@ namespace meshviewer
                 CUDA_CHECK(cudaEventRecord(m_stepStop, m_stream)); });
             m_timingPending = true;
             m_time += dt;
+            ++m_geometryVersion;
         }
         catch (const std::exception &e)
         {
@@ -342,6 +351,7 @@ namespace meshviewer
                 } });
             m_time = 0.0f;
             m_lastError.clear();
+            ++m_geometryVersion;
         }
         catch (const std::exception &e)
         {
