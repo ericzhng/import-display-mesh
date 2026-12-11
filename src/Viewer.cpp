@@ -61,10 +61,10 @@ void Viewer::init()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_FRAMEBUFFER_SRGB); // Enable automatic sRGB color space conversion
 
-    // Use absolute paths for shaders to ensure correct loading
+    // Shader paths are relative to the working directory (shaders/ is copied next to the exe)
     mainShader = std::make_unique<Shader>(
-        "E:/2026-01/OpenGL/import-display-mesh/build/Debug/shaders/shader.vs",
-        "E:/2026-01/OpenGL/import-display-mesh/build/Debug/shaders/shader.fs"
+        "shaders/shader.vs",
+        "shaders/shader.fs"
     );
 
     // Set initial background theme
@@ -72,8 +72,8 @@ void Viewer::init()
 
     // Initialize grid shader
     m_gridShader = std::make_unique<Shader>(
-        "E:/2026-01/OpenGL/import-display-mesh/build/Debug/shaders/grid.vs",
-        "E:/2026-01/OpenGL/import-display-mesh/build/Debug/shaders/grid.fs"
+        "shaders/grid.vs",
+        "shaders/grid.fs"
     );
     setupGrid(); // Initial setup of the grid
 }
